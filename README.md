@@ -263,6 +263,7 @@ For `dev:webhook` to work, configure your own ngrok static domain in the `dev:we
 - **Stream Integration Guide:** [Stream Video and Chat SDK Integration](docs/stream-integration.md) — credentials, tokens, providers, webhooks, and local setup.
 - **App Router and Hydration:** [Next.js App Router Routes and RSC Hydration](docs/app-router-and-hydration.md) — route map, layout hierarchy, and server/client query hydration patterns.
 - **Architecture Guide:** [Project Architecture and Module Layout](docs/architecture.md).
+- **Authentication Guide:** [Better Auth Authentication and Sessions](docs/authentication.md) — configuration, client flows, protected tRPC procedures, sessions, and local setup.
 - **Live-agent details:** [Live AI Agent and OpenAI Realtime Architecture](CONTRIBUTING.md#live-ai-agent-and-openai-realtime-architecture).
 - **tRPC API Reference:** [tRPC API Reference](docs/trpc-api-reference.md).
 
