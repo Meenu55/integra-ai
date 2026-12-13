@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node init && next dev",
-    "build": "node init && next build",
-    "start": "node init && next start",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
     "lint": "next lint",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "dev:webhook": "node init && ngrok http --url=unappropriable-maribel-nondictatorially.ngrok-free.dev 3000",
+    "dev:webhook": "ngrok http --url=unappropriable-maribel-nondictatorially.ngrok-free.dev 3000",
     "test:call-duration": "node --import tsx --test src/modules/call/utils/__tests__/call-duration.test.ts"
   },
   "dependencies": {
