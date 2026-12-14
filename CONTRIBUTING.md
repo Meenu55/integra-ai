@@ -13,6 +13,7 @@ Integra.AI is an AI-powered video meeting platform. It combines real-time video 
 - [Project Architecture and Module Layout](#project-architecture-and-module-layout)
 - [Stream Webhook & Local Tunneling Setup](#stream-webhook--local-tunneling-setup)
 - [Meeting Event and Summary Processing Lifecycle](#meeting-event-and-summary-processing-lifecycle)
+- [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md)
 - [Agent templates, avatars, and meeting states](docs/agents-and-meeting-states.md)
 - [Development guidelines](#development-guidelines)
 - [Working on an issue](#working-on-an-issue)
@@ -266,6 +267,8 @@ The `dev:webhook` script in `package.json` uses ngrok's `--url` option for a sta
 | Events are not reaching the application | Check Stream's webhook delivery status/logs, the subscribed event name, the current ngrok forwarding URL, and that Next.js and ngrok are both running. Only the six listed event types have application behavior. |
 
 ## Meeting Event and Summary Processing Lifecycle
+
+> For detailed documentation on the Inngest client setup, `meetings/processing` step workflow, `onFailure` handling, `retrySummaryProcessing` safeguards, and simulating events in the Inngest Dev UI, see [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md).
 
 ### A. Architecture overview
 

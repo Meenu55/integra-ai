@@ -207,11 +207,18 @@ See [Stream Webhook & Local Tunneling Setup](CONTRIBUTING.md#stream-webhook--loc
 
 ### Local Inngest Development
 
-When testing Inngest workflows locally, start the Inngest development server separately:
+When testing Inngest workflows locally, run the Next.js application and the Inngest Dev Server in **separate terminals**:
+
+1. Start the Next.js server (`npm run dev`), which exposes the Inngest endpoint at `http://localhost:3000/api/inngest`.
+2. In a second terminal, start the Inngest Dev Server:
 
 ```bash
 npx inngest-cli@latest dev
 ```
+
+Open the Inngest Dev UI at [http://localhost:8288](http://localhost:8288) to verify registered functions, send test `meetings/processing` events, and inspect step runs.
+
+See [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md) for the full workflow, failure handling, retry safeguards, and local event simulation guide.
 
 ### Database Setup
 
@@ -261,6 +268,7 @@ For `dev:webhook` to work, configure your own ngrok static domain in the `dev:we
 ## 📚 Documentation
 
 - **Stream Integration Guide:** [Stream Video and Chat SDK Integration](docs/stream-integration.md) — credentials, tokens, providers, webhooks, and local setup.
+- **Inngest Workflows:** [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md) — client setup, `meetings/processing` workflow steps, failure handling, manual retries, and local event simulation.
 - **App Router and Hydration:** [Next.js App Router Routes and RSC Hydration](docs/app-router-and-hydration.md) — route map, layout hierarchy, and server/client query hydration patterns.
 - **Architecture Guide:** [Project Architecture and Module Layout](docs/architecture.md).
 - **Live-agent details:** [Live AI Agent and OpenAI Realtime Architecture](CONTRIBUTING.md#live-ai-agent-and-openai-realtime-architecture).
