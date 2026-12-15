@@ -9,6 +9,8 @@ import {
 
 import {
   Table,
+  TableHeader,
+  TableHead,
   TableBody,
   TableCell,
   TableRow,
@@ -18,12 +20,14 @@ interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
   onRowClick?: (row: TData) => void;
+  emptyMessage?: string | null;
 }
 
 export function DataTable<TData, TValue>({
   columns,
   data,
   onRowClick,
+  emptyMessage = "No results.",
 }: DataTableProps<TData, TValue>) {
   const table = useReactTable({
     data,
@@ -34,11 +38,27 @@ export function DataTable<TData, TValue>({
   return (
     <div className="overflow-hidden rounded-lg border bg-background">
       <Table>
+        <TableHeader>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <TableRow key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <TableHead key={header.id} colSpan={header.colSpan}>
+                  {header.isPlaceholder
+                    ? null
+                    : flexRender(
+                        header.column.columnDef.header,
+                        header.getContext()
+                      )}
+                </TableHead>
+              ))}
+            </TableRow>
+          ))}
+        </TableHeader>
         <TableBody>
           {table.getRowModel().rows?.length ? (
             table.getRowModel().rows.map((row) => (
               <TableRow
-              onClick={() => onRowClick?.(row.original)}
+                onClick={() => onRowClick?.(row.original)}
                 key={row.id}
                 data-state={row.getIsSelected() && "selected"}
                 className="cursor-pointer"
@@ -50,13 +70,16 @@ export function DataTable<TData, TValue>({
                 ))}
               </TableRow>
             ))
-          ) : (
+          ) : emptyMessage ? (
             <TableRow>
-              <TableCell colSpan={columns.length} className="h-19 text-center text-muted-foreground">
-                No results.
+              <TableCell
+                colSpan={table.getAllLeafColumns().length}
+                className="h-19 text-center text-muted-foreground"
+              >
+{emptyMessage}
               </TableCell>
             </TableRow>
-          )}
+          ) : null}
         </TableBody>
       </Table>
     </div>

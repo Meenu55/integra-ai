@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import {
@@ -41,6 +42,7 @@ import {
 } from "@/components/ui/chart";
 import { ErrorState } from "@/components/error-state";
 import { LoadingState } from "@/components/loading-state";
+import { NewMeetingDialog } from "@/modules/meetings/ui/components/new-meeting-dialog";
 import { useTRPC } from "@/trpc/client";
 
 const activityConfig = {
@@ -82,6 +84,7 @@ const statusVariant = (status: string) => {
 };
 
 export const HomeView = ({ userName }: HomeViewProps) => {
+  const [newMeetingOpen, setNewMeetingOpen] = useState(false);
   const trpc = useTRPC();
   const { data } = useSuspenseQuery(
     trpc.dashboard.getOverview.queryOptions()
@@ -98,6 +101,7 @@ export const HomeView = ({ userName }: HomeViewProps) => {
 
   return (
     <div className="min-w-0 flex-1 space-y-6 overflow-y-auto px-4 py-6 md:px-8">
+      <NewMeetingDialog open={newMeetingOpen} onOpenChange={setNewMeetingOpen} />
       <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="text-sm text-muted-foreground">Your workspace</p>
@@ -109,11 +113,9 @@ export const HomeView = ({ userName }: HomeViewProps) => {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild>
-            <Link href="/meetings/new">
-              <PlusIcon className="mr-2 size-4" />
-              New meeting
-            </Link>
+          <Button onClick={() => setNewMeetingOpen(true)}>
+            <PlusIcon className="mr-2 size-4" />
+            New meeting
           </Button>
           <Button asChild variant="outline">
             <Link href="/agents">
@@ -161,8 +163,8 @@ export const HomeView = ({ userName }: HomeViewProps) => {
                 <p className="max-w-sm text-sm text-muted-foreground">
                   Start your first meeting to see your activity over time.
                 </p>
-                <Button asChild size="sm" className="mt-2">
-                  <Link href="/meetings/new">Create a meeting</Link>
+                <Button onClick={() => setNewMeetingOpen(true)} size="sm" className="mt-2">
+                  Create a meeting
                 </Button>
               </div>
             ) : (
@@ -256,11 +258,9 @@ export const HomeView = ({ userName }: HomeViewProps) => {
                     Create a meeting and invite one of your AI agents to get started.
                   </p>
                 </div>
-                <Button asChild size="sm">
-                  <Link href="/meetings/new">
-                    <PlusIcon className="mr-2 size-4" />
-                    Create meeting
-                  </Link>
+                <Button onClick={() => setNewMeetingOpen(true)} size="sm">
+                  <PlusIcon className="mr-2 size-4" />
+                  Create meeting
                 </Button>
               </div>
             ) : (

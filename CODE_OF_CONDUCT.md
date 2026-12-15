@@ -33,6 +33,30 @@ Examples of unacceptable behaviour include:
 
 Disagreement about technical decisions is normal. It must remain respectful and must not become personal.
 
+## Contribution integrity and respectful collaboration
+
+We want Integra.AI to be a place where people do real work, are honest about it, and treat each other with respect. These expectations apply to everyone who contributes, and they extend the standards in [CONTRIBUTING.md](CONTRIBUTING.md#contribution-quality-standards).
+
+Expected behaviour:
+
+- Make genuine, useful contributions, and be honest about what you changed and how you tested it.
+- Accept review feedback politely, and reply to it or update your PR.
+- Respect other contributors' time, and claim only the work you will actually do.
+- Ask for help when you are stuck. Asking is always welcome.
+
+Unacceptable behaviour:
+
+- Submitting changes with no real value, such as whitespace-only edits, or opening issues and PRs mainly to collect points.
+- Misrepresenting your work, such as claiming tests passed when they were not run, or presenting work you cannot explain as your own.
+- Trying to manipulate or abuse labels, levels, assignments, CI checks or the review process, or deliberately damaging the repository.
+- Disrespectful, hostile or harassing comments toward maintainers, reviewers or other contributors.
+
+Consequences:
+
+- Maintainers may ask for changes, close PRs and issues that do not meet these standards, and change or remove labels and levels.
+- Repeated or deliberate violations may lead to being unassigned, temporarily or permanently blocked, and reported to the programme organisers.
+- Decisions about quality and consequences are made by the maintainers, and contributors can ask questions about them respectfully in the thread.
+
 ## Maintainer responsibilities
 
 Project maintainers are responsible for clarifying and enforcing this Code of Conduct. They may remove, edit, or reject comments, commits, issues, pull requests, or other contributions that violate it. They may also temporarily or permanently restrict participation when necessary.

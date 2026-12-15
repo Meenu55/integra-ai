@@ -16,6 +16,8 @@ export const filtersSearchParams = {
     .withOptions({ clearOnDefault: true }),
   status: parseAsStringEnum(Object.values(MeetingStatus)),
   agentId: parseAsString.withDefault("").withOptions({ clearOnDefault: true }),
+  from: parseAsString.withDefault("").withOptions({ clearOnDefault: true }),
+  to: parseAsString.withDefault("").withOptions({ clearOnDefault: true }),
 };
 
 export const loadSearchParams = createLoader(filtersSearchParams);

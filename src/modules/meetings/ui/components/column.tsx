@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { format } from "date-fns";
 import { ColumnDef } from "@tanstack/react-table";
 import {
@@ -41,17 +42,23 @@ export const columns: ColumnDef<MeetingGetMany[number]>[] = [
       <div className="flex flex-col gap-y-1">
         <span className="font-semibold capitalize">{row.original.name}</span>
         <div className="flex items-center gap-x-2">
-          <div className="flex items-center gap-x-1">
-            <CornerDownRightIcon className="size-3 text-muted-foreground" />
-            <span className="text-sm text-muted-foreground max-w-[200px] truncate capitalize">
-              {row.original.agent.name}
-            </span>
+          <div className="flex items-center gap-x-1 min-w-0">
+            <CornerDownRightIcon className="size-3 shrink-0 text-muted-foreground" />
+            <Link
+              href={`/agents/${row.original.agent.id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-x-2 min-w-0 text-sm text-muted-foreground hover:text-foreground hover:underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
+            >
+              <span className="max-w-[200px] truncate capitalize">
+                {row.original.agent.name}
+              </span>
+              <GeneratedAvatar
+                variant="botttsNeutral"
+                seed={row.original.agent.name}
+                className="size-4 shrink-0"
+              />
+            </Link>
           </div>
-          <GeneratedAvatar
-            variant="botttsNeutral"
-            seed={row.original.agent.name}
-            className="size-4"
-          />
           <span className="text-sm text-muted-foreground">
             {row.original.startedAt
               ? format(row.original.startedAt, "MMM d")

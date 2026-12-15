@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -14,6 +15,7 @@ import { ErrorState } from "@/components/error-state";
 import { LoadingState } from "@/components/loading-state";
 
 import { MeetingIdViewHeader } from "../components/meeting-id-view-header";
+import { MeetingAgenda } from "../components/meeting-agenda";
 import { UpdateMeetingDialog } from "../components/update-meeting-dialog";
 import { UpcomingState } from "../components/upcoming-state";
 import { ActiveState } from "../components/active-state";
@@ -32,9 +34,14 @@ export const MeetingIdView = ({ meetingId }: Props) => {
 
   const [updateMeetingDialogOpen, setUpdateMeetingDialogOpen] = useState(false);
 
-  const [RemoveCofirmation, confirmRemove] = useConfirm(
-    "Are you sure",
+  const [RemoveMeetingConfirmation, confirmRemove] = useConfirm(
+    "Are you sure?",
     "The following action will remove this meeting"
+  );
+
+  const [CancelConfirmation, confirmCancel] = useConfirm(
+    "Cancel meeting?",
+    "Are you sure you want to cancel this upcoming meeting?"
   );
 
   const { data } = useSuspenseQuery(
@@ -50,6 +57,31 @@ export const MeetingIdView = ({ meetingId }: Props) => {
       },
     })
   );
+
+  const cancelMeeting = useMutation(
+    trpc.meetings.cancel.mutationOptions({
+      onSuccess: async () => {
+        toast.success("Meeting cancelled successfully");
+        await Promise.all([
+          queryClient.invalidateQueries(
+            trpc.meetings.getOne.queryOptions({ id: meetingId })
+          ),
+          queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({})),
+        ]);
+      },
+      onError: (error) => {
+        toast.error(error.message);
+      },
+    })
+  );
+
+  const handleCancelMeeting = async () => {
+    const ok = await confirmCancel();
+
+    if (!ok) return;
+
+    await cancelMeeting.mutateAsync({ id: meetingId });
+  };
 
   const handleRemoveMeeting = async () => {
     const ok = await confirmRemove();
@@ -67,7 +99,8 @@ export const MeetingIdView = ({ meetingId }: Props) => {
 
   return (
     <>
-      <RemoveCofirmation />
+      <RemoveMeetingConfirmation />
+      <CancelConfirmation />
       <UpdateMeetingDialog
         open={updateMeetingDialogOpen}
         onOpenChange={setUpdateMeetingDialogOpen}
@@ -80,6 +113,7 @@ export const MeetingIdView = ({ meetingId }: Props) => {
           onEdit={() => setUpdateMeetingDialogOpen(true)}
           onRemove={handleRemoveMeeting}
         />
+        <MeetingAgenda agenda={data.agenda} />
         {isCancelled && <CancelledState />}
         {isProcessing && <ProcessingState />}
         {isCompleted && <CompletedState data={data} />}
@@ -87,8 +121,8 @@ export const MeetingIdView = ({ meetingId }: Props) => {
         {isUpcoming && (
           <UpcomingState
             meetingId={meetingId}
-            onCancelMeeting={() => {}}
-            isCancelling={false}
+            onCancelMeeting={handleCancelMeeting}
+            isCancelling={cancelMeeting.isPending}
           />
         )}
       </div>

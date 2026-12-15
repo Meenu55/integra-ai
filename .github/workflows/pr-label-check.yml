@@ -1,0 +1,58 @@
+name: PR Label Check
+
+# WOCS requires every PR to carry the `wocs` label and exactly one level label
+# (`level 1`, `level 2` or `level 3`) before it is merged. This check fails until
+# that is true, so a missing or duplicated level is visible on the PR.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize, labeled, unlabeled]
+
+permissions:
+  pull-requests: read
+  contents: read
+
+concurrency:
+  group: pr-label-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check-labels:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Require wocs and exactly one level label
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          # The PR Labeler may still be adding labels right after the PR opens,
+          # so retry a few times before failing. Any later label change re-runs
+          # this check automatically.
+          for attempt in 1 2 3; do
+            LABELS=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
+            WOCS=$(printf '%s\n' "$LABELS" | grep -cx 'wocs' || true)
+            LEVELS=$(printf '%s\n' "$LABELS" | grep -Ecx 'level [123]' || true)
+
+            if [[ "$WOCS" -ge 1 && "$LEVELS" -eq 1 ]]; then
+              echo "OK: wocs label and one level label found."
+              exit 0
+            fi
+
+            if (( attempt < 3 )); then
+              sleep 10
+            fi
+          done
+
+          if [[ "$WOCS" -lt 1 ]]; then
+            echo "::error title=Missing label::This PR needs the 'wocs' label."
+          fi
+          if [[ "$LEVELS" -eq 0 ]]; then
+            echo "::error title=Missing level::This PR needs one of 'level 1', 'level 2' or 'level 3'. A mentor or admin sets it."
+          elif [[ "$LEVELS" -gt 1 ]]; then
+            echo "::error title=Multiple levels::This PR has more than one level label. Keep only one."
+          fi
+          exit 1

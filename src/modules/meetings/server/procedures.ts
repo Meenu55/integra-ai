@@ -7,7 +7,9 @@ import {
   eq,
   exists,
   getTableColumns,
+  gte,
   ilike,
+  lte,
   inArray,
   sql,
 } from "drizzle-orm";
@@ -27,8 +29,64 @@ import {
 import { MeetingStatus, StreamTranscriptItem } from "../types";
 import { meetingsInsertSchema, meetingsUpdateSchema } from "../schemas";
 import { streamChat } from "@/lib/stream-chat";
+import { inngest } from "@/inngest/client";
+import { SUMMARY_FAILURE_MESSAGE } from "@/inngest/functions";
 
 export const meetingsRouter = createTRPCRouter({
+  retrySummaryProcessing: protectedProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const [meeting] = await db
+        .select()
+        .from(meetings)
+        .where(
+          and(eq(meetings.id, input.id), eq(meetings.userId, ctx.auth.user.id))
+        );
+
+      if (!meeting) throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+      if (meeting.status === "completed") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "This meeting is already completed" });
+      }
+      if (meeting.status === "processing") {
+        throw new TRPCError({ code: "CONFLICT", message: "Summary processing is already in progress" });
+      }
+      if (meeting.summary !== SUMMARY_FAILURE_MESSAGE || !meeting.transcriptUrl) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "This meeting cannot be retried" });
+      }
+
+      const [claimedMeeting] = await db
+        .update(meetings)
+        .set({ status: "processing", summary: null })
+        .where(
+          and(
+            eq(meetings.id, input.id),
+            eq(meetings.userId, ctx.auth.user.id),
+            eq(meetings.status, "cancelled"),
+            eq(meetings.summary, SUMMARY_FAILURE_MESSAGE)
+          )
+        )
+        .returning();
+
+      if (!claimedMeeting) {
+        throw new TRPCError({ code: "CONFLICT", message: "Summary processing is already in progress" });
+      }
+
+      try {
+        await inngest.send({
+          name: "meetings/processing",
+          data: { meetingId: claimedMeeting.id, transcriptUrl: claimedMeeting.transcriptUrl },
+        });
+      } catch (error) {
+        await db
+          .update(meetings)
+          .set({ status: "cancelled", summary: SUMMARY_FAILURE_MESSAGE })
+          .where(and(eq(meetings.id, claimedMeeting.id), eq(meetings.status, "processing")));
+        console.error("Failed to dispatch meeting summary retry", { meetingId: claimedMeeting.id, error });
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Unable to retry summary processing" });
+      }
+
+      return { status: "processing" as const };
+    }),
   generateChatToken: protectedProcedure.mutation(async ({ ctx }) => {
     const token = streamChat.createToken(ctx.auth.user.id);
     await streamChat.upsertUser({
@@ -185,6 +243,56 @@ export const meetingsRouter = createTRPCRouter({
 
     return token;
   }),
+  cancel: protectedProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const [existingMeeting] = await db
+        .select({ id: meetings.id, status: meetings.status })
+        .from(meetings)
+        .where(
+          and(eq(meetings.id, input.id), eq(meetings.userId, ctx.auth.user.id))
+        );
+
+      if (!existingMeeting) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Meeting not found",
+        });
+      }
+
+      if (existingMeeting.status !== "upcoming") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            existingMeeting.status === "cancelled"
+              ? "This meeting has already been cancelled"
+              : `This meeting cannot be cancelled because its status is "${existingMeeting.status}"`,
+        });
+      }
+
+      // Include the current status in the update condition so concurrent
+      // starts or cancellations cannot overwrite a newer meeting state.
+      const [cancelledMeeting] = await db
+        .update(meetings)
+        .set({ status: "cancelled" })
+        .where(
+          and(
+            eq(meetings.id, input.id),
+            eq(meetings.userId, ctx.auth.user.id),
+            eq(meetings.status, "upcoming")
+          )
+        )
+        .returning();
+
+      if (!cancelledMeeting) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "This meeting is no longer upcoming. Refresh and try again.",
+        });
+      }
+
+      return cancelledMeeting;
+    }),
   remove: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
@@ -242,7 +350,12 @@ export const meetingsRouter = createTRPCRouter({
 
       const [updatedMeeting] = await db
         .update(meetings)
-        .set(input)
+        .set({
+          ...input,
+          ...(input.agenda === undefined
+            ? {}
+            : { agenda: input.agenda?.trim() ? input.agenda : null }),
+        })
         .where(
           and(
             eq(meetings.id, input.id),
@@ -300,9 +413,12 @@ export const meetingsRouter = createTRPCRouter({
         .select(
           db
             .select({
-              name: sql<string>`${input.name}`,
-              userId: sql<string>`${ctx.auth.user.id}`,
+              name: sql<string>`${input.name}`.as("name"),
+              userId: sql<string>`${ctx.auth.user.id}`.as("user_id"),
               agentId: agents.id,
+              agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as(
+                "agenda"
+              ),
             })
             .from(agents)
             .where(
@@ -404,10 +520,21 @@ export const meetingsRouter = createTRPCRouter({
             MeetingStatus.Cancelled,
           ])
           .nullish(),
+        from: z.union([z.string().datetime(), z.literal("")]).nullish(),
+        to: z.union([z.string().datetime(), z.literal("")]).nullish(),
       })
     )
     .query(async ({ ctx, input }) => {
-      const { search, page, pageSize, status, agentId } = input;
+      const { search, page, pageSize, status, agentId, from, to } = input;
+
+      const conditions = and(
+        eq(meetings.userId, ctx.auth.user.id),
+        search ? ilike(meetings.name, `%${search}%`) : undefined,
+        status ? eq(meetings.status, status) : undefined,
+        agentId ? eq(meetings.agentId, agentId) : undefined,
+        from ? gte(meetings.createdAt, new Date(from)) : undefined,
+        to ? lte(meetings.createdAt, new Date(to)) : undefined
+      );
 
       const data = await db
         .select({
@@ -419,14 +546,7 @@ export const meetingsRouter = createTRPCRouter({
         })
         .from(meetings)
         .innerJoin(agents, eq(meetings.agentId, agents.id))
-        .where(
-          and(
-            eq(meetings.userId, ctx.auth.user.id),
-            search ? ilike(meetings.name, `%${search}%`) : undefined,
-            status ? eq(meetings.status, status) : undefined,
-            agentId ? eq(meetings.agentId, agentId) : undefined
-          )
-        )
+        .where(conditions)
         .orderBy(desc(meetings.createdAt), desc(meetings.id))
         .limit(pageSize)
         .offset((page - 1) * pageSize);
@@ -435,14 +555,7 @@ export const meetingsRouter = createTRPCRouter({
         .select({ count: count() })
         .from(meetings)
         .innerJoin(agents, eq(meetings.agentId, agents.id))
-        .where(
-          and(
-            eq(meetings.userId, ctx.auth.user.id),
-            search ? ilike(meetings.name, `%${search}%`) : undefined,
-            status ? eq(meetings.status, status) : undefined,
-            agentId ? eq(meetings.agentId, agentId) : undefined
-          )
-        );
+        .where(conditions);
 
       const totalPages = Math.ceil(total.count / pageSize);
       return {

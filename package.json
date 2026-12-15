@@ -9,7 +9,8 @@
     "lint": "next lint",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "dev:webhook": "ngrok http --url=unappropriable-maribel-nondictatorially.ngrok-free.dev 3000"
+    "dev:webhook": "ngrok http --url=unappropriable-maribel-nondictatorially.ngrok-free.dev 3000",
+    "test:call-duration": "node --import tsx --test src/modules/call/utils/__tests__/call-duration.test.ts"
   },
   "dependencies": {
     "@dicebear/collection": "^9.2.2",

@@ -1,0 +1,137 @@
+name: Verify PR Assignment & Policy
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+  issues: write
+  contents: read
+
+jobs:
+  check-assignment:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check assignment and manage PR policy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BODY: ${{ github.event.pull_request.body }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+
+          # Skip check for repository owner / admin
+          if [[ "$AUTHOR" == "$REPO_OWNER" ]]; then
+            echo "PR author is repository owner ($AUTHOR). Skipping check."
+            exit 0
+          fi
+
+          # 1. Extract linked issue number from PR description
+          ISSUE=$(printf '%s' "$BODY" |
+            grep -Eio '(close[sd]?|fix(e[sd])?|resolve[sd]?):? #[0-9]+' |
+            grep -Eo '[0-9]+' |
+            head -n 1 || true)
+
+          ASSIGNED=false
+          LINKED_ISSUE=""
+
+          if [[ -n "$ISSUE" ]]; then
+            echo "Found linked issue: #$ISSUE"
+            LINKED_ISSUE="$ISSUE"
+
+            # Check if linked issue exists and author is assigned
+            if ISSUE_DATA=$(gh api "repos/$REPO/issues/$ISSUE" 2>/dev/null); then
+              IS_ASSIGNED=$(echo "$ISSUE_DATA" | jq --arg author "$AUTHOR" '
+                [.assignees[].login | ascii_downcase] |
+                any(. == ($author | ascii_downcase))
+              ')
+
+              if [[ "$IS_ASSIGNED" == "true" ]]; then
+                ASSIGNED=true
+              fi
+            fi
+          fi
+
+          # 2. If author is assigned to the linked issue, allow PR
+          if [[ "$ASSIGNED" == "true" ]]; then
+            echo "Author @$AUTHOR is assigned to issue #$LINKED_ISSUE. PR is allowed."
+            gh pr comment "$PR" --repo "$REPO" \
+              --body "✅ **Issue Assignment Verified**
+
+          Thank you @$AUTHOR! You are assigned to issue #$LINKED_ISSUE. Your PR is ready for review."
+            exit 0
+          fi
+
+          # 3. Contributor is NOT assigned! Count previous unassigned closed PRs by this author.
+          echo "Author @$AUTHOR is not assigned. Checking violation history..."
+
+          VIOLATION_COUNT=$(gh api --paginate --slurp "repos/$REPO/pulls?state=closed&per_page=100" |
+            jq --arg author "$AUTHOR" '
+              [.[][] |
+                select((.user.login | ascii_downcase) == ($author | ascii_downcase)) |
+                select(.labels[].name == "unassigned-pr")
+              ] | length
+            ')
+
+          CURRENT_VIOLATION=$((VIOLATION_COUNT + 1))
+          echo "Author violation count including this PR: $CURRENT_VIOLATION"
+
+          # Add unassigned-pr label to track violations
+          # Create label if it does not exist
+          gh api "repos/$REPO/labels" -f name="unassigned-pr" -f color="d73a4a" -f description="PR opened without issue assignment" 2>/dev/null || true
+          gh pr edit "$PR" --repo "$REPO" --add-label "unassigned-pr"
+
+          # 4. Handle based on violation count
+          if [[ "$CURRENT_VIOLATION" -eq 1 ]]; then
+            # 1st time violation: Warning and close
+            COMMENT="⚠️ **PR Closed: You are not assigned to an issue**
+
+          Hello @$AUTHOR,
+                  
+          Thank you for your interest in contributing to Integra.AI! However, our project policy requires contributors to be **assigned to an issue before submitting a Pull Request**.
+                  
+          📋 **What happened:**
+          - Either no linked issue was found in your PR body (\`Fixes #<issue_number>\`, \`Closes #<issue_number>\`), or you have not been assigned to the issue yet.
+                  
+          👉 **Next Steps:**
+          1. Find an unassigned open issue or create one.
+          2. Comment \`/claim\` on the issue and wait for assignment.
+          3. Once assigned, you can reopen this PR or submit a new one!
+                  
+          > ⚠️ *Note: Repeatedly opening PRs without assignment (2-3 times) will result in disciplinary warnings and potential restriction from contributing.*"
+                  
+                    elif [[ "$CURRENT_VIOLATION" -eq 2 ]]; then
+                      # 2nd time violation: Escalated warning
+                      COMMENT="⚠️ **Final Notice: Unassigned Pull Request Policy Violation (Strike 2)**
+                  
+          Hello @$AUTHOR,
+                  
+          This is your **second time** submitting a Pull Request without being assigned to an issue.
+                  
+          As stated in our contributing guidelines:
+          - **Do not open PRs without being assigned.**
+          - Submit \`/claim\` on open issues first.
+          
+          > 🚨 **Warning:** Submitting another unassigned PR will result in immediate action, including reporting to WOCS admins, temporary block, or a ban from contributing to this repository."
+          
+                    else
+                      # 3 or more times: Strict disciplinary action warning & notify admin
+                      COMMENT="🚨 **Action Required: Policy Violation Limit Exceeded (Strike $CURRENT_VIOLATION)**
+          
+          Hello @$AUTHOR,
+          
+          You have now submitted **$CURRENT_VIOLATION Pull Requests** without being assigned to an issue.
+          
+          This repeatedly violates the project's contribution rules and disrupts maintainer workflows.
+          cc @srnsksyp @$REPO_OWNER — please review contributor activity for disciplinary action / restriction."
+          
+                    fi
+          
+                    # Post the comment and close the PR
+                    gh pr comment "$PR" --repo "$REPO" --body "$COMMENT"
+                    gh pr close "$PR" --repo "$REPO"
+          

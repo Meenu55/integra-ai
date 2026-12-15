@@ -22,13 +22,11 @@ export const columns: ColumnDef<AgentsGetMany[number]>[] = [
           />
           <span className="font-semibold capitalize">{row.original.name}</span>
         </div>
-        <div className="fkex items-center gap-x-2">
-          <div className="flex items-center gap-x-2">
-            <CornerDownRightIcon className="size-3 text-muted-foreground" />
-            <span className="text-sm text-muted-foreground max-w-[200px] truncate capitalize">
-              {row.original.instructions}
-            </span>
-          </div>
+        <div className="flex items-center gap-x-2">
+          <CornerDownRightIcon className="size-3 shrink-0 text-muted-foreground" />
+          <span className="max-w-[200px] truncate text-sm capitalize text-muted-foreground">
+            {row.original.instructions}
+          </span>
         </div>
       </div>
     ),

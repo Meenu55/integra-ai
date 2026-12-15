@@ -29,7 +29,7 @@ export const UpcomingState = ({
           onClick={onCancelMeeting}
           disabled={isCancelling}
         >
-          <BanIcon /> Cancel meeting
+          <BanIcon /> {isCancelling ? "Cancelling..." : "Cancel meeting"}
         </Button>
         <Button disabled={isCancelling} asChild className="w-full lg:w-auto">
           <Link href={`/call/${meetingId}`}>

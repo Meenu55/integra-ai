@@ -19,6 +19,8 @@ import { CallUI } from "./call-ui";
 interface Props {
   meetingId: string;
   meetingName: string;
+  agentId: string;
+  agentName: string;
   userId: string;
   userName: string;
   userImage: string;
@@ -27,6 +29,8 @@ interface Props {
 export const CallConnect = ({
   meetingId,
   meetingName,
+  agentId,
+  agentName,
   userId,
   userName,
   userImage,
@@ -51,7 +55,9 @@ export const CallConnect = ({
     setClient(_client);
 
     return () => {
-      _client.disconnectUser();
+      void _client.disconnectUser().catch((error) => {
+        console.error("Failed to disconnect Stream client:", error);
+      });
       setClient(undefined);
     };
   }, [userId, userName, userImage, generateToken]);
@@ -67,10 +73,11 @@ export const CallConnect = ({
 
     return () => {
       if (_call.state.callingState !== CallingState.LEFT) {
-        _call.leave();
-        _call.endCall();
-        setCall(undefined);
+        void _call.leave().catch((error) => {
+          console.error("Failed to leave Stream call:", error);
+        });
       }
+      setCall(undefined);
     };
   }, [client, meetingId]);
 
@@ -85,7 +92,11 @@ export const CallConnect = ({
   return (
     <StreamVideo client={client}>
       <StreamCall call={call}>
-        <CallUI meetingName={meetingName} />
+        <CallUI
+          meetingName={meetingName}
+          agentId={agentId}
+          agentName={agentName}
+        />
       </StreamCall>
     </StreamVideo>
   );

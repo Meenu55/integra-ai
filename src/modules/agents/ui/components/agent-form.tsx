@@ -1,3 +1,5 @@
+"use client";
+
 import { z } from "zod";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
@@ -11,6 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { GeneratedAvatar } from "@/components/generated-avatar";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Form,
   FormControl,
   FormField,
@@ -19,8 +28,20 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 
+import { AGENT_TEMPLATES } from "../../constants/templates";
 import { AgentGetOne } from "../../types";
-import { agentsInsertSchema } from "../../schemas";
+import { agentsInsertSchema, AGENT_VOICES } from "../../schemas";
+
+const VOICE_LABELS: Record<(typeof AGENT_VOICES)[number], string> = {
+  alloy: "Alloy — balanced and neutral",
+  ash: "Ash — clear and direct",
+  ballad: "Ballad — warm and expressive",
+  coral: "Coral — friendly and conversational",
+  echo: "Echo — smooth and confident",
+  sage: "Sage — calm and thoughtful",
+  shimmer: "Shimmer — bright and gentle",
+  verse: "Verse — lively and expressive",
+};
 
 interface AgentFormProps {
   onSuccess?: () => void;
@@ -35,31 +56,24 @@ export const AgentForm = ({
 }: AgentFormProps) => {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
+  const isEdit = !!initialValues?.id;
 
   const createAgent = useMutation(
     trpc.agents.create.mutationOptions({
       onSuccess: async () => {
         toast.success(isEdit ? "Agent updated!" : "Agent created!");
         queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({}));
-
-        // TODO: Invalidate free tier usage
-
         onSuccess?.();
       },
-      onError: (error) => {
-        toast.error(error.message);
-
-        // TODO: Check uf error is "FORBIDDEN", redirect to "/upgrade"
-      },
+      onError: (error) => toast.error(error.message),
     })
   );
 
   const updateAgent = useMutation(
     trpc.agents.update.mutationOptions({
       onSuccess: async () => {
-        toast.success(isEdit ? "Agent updated!" : "Agent created!");
+        toast.success("Agent updated!");
         queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({}));
-
         if (initialValues?.id) {
           await queryClient.invalidateQueries(
             trpc.agents.getOne.queryOptions({ id: initialValues.id })
@@ -67,11 +81,7 @@ export const AgentForm = ({
         }
         onSuccess?.();
       },
-      onError: (error) => {
-        toast.error(error.message);
-
-        // TODO: Check uf error is "FORBIDDEN", redirect to "/upgrade"
-      },
+      onError: (error) => toast.error(error.message),
     })
   );
 
@@ -80,11 +90,26 @@ export const AgentForm = ({
     defaultValues: {
       name: initialValues?.name ?? "",
       instructions: initialValues?.instructions ?? "",
+      voice: initialValues?.voice ?? "alloy",
     },
   });
 
-  const isEdit = !!initialValues?.id;
   const isPending = createAgent.isPending || updateAgent.isPending;
+
+  const applyTemplate = (templateId: string) => {
+    const template = AGENT_TEMPLATES.find((item) => item.id === templateId);
+
+    if (!template) return;
+
+    form.setValue("name", template.defaultName, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+    form.setValue("instructions", template.instructions, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
 
   const onSubmit = (values: z.infer<typeof agentsInsertSchema>) => {
     if (isEdit) {
@@ -97,6 +122,49 @@ export const AgentForm = ({
   return (
     <Form {...form}>
       <form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)}>
+        {!isEdit && (
+          <section className="space-y-3" aria-labelledby="agent-templates-heading">
+            <div className="space-y-1">
+              <h3 id="agent-templates-heading" className="text-sm font-medium">
+                Start with a template
+              </h3>
+              <p className="text-muted-foreground text-xs">
+                Choose a persona to prefill the form. You can customize it before saving.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {AGENT_TEMPLATES.map((template) => {
+                const Icon = template.icon;
+
+                return (
+                  <Button
+                    key={template.id}
+                    type="button"
+                    variant="outline"
+                    className="h-auto min-h-24 justify-start whitespace-normal p-3 text-left"
+                    onClick={() => applyTemplate(template.id)}
+                    disabled={isPending}
+                    aria-label={`Use ${template.title} template`}
+                  >
+                    <span className="flex w-full items-start gap-3">
+                      <span className="mt-0.5 rounded-md bg-muted p-2">
+                        <Icon className="size-4" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 space-y-1">
+                        <span className="block text-sm font-medium">
+                          {template.title}
+                        </span>
+                        <span className="block text-muted-foreground text-xs font-normal">
+                          {template.description}
+                        </span>
+                      </span>
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+          </section>
+        )}
         <GeneratedAvatar
           seed={form.watch("name")}
           variant="botttsNeutral"
@@ -128,8 +196,34 @@ export const AgentForm = ({
                 <Textarea
                   {...field}
                   placeholder="Describe what this agent should do (e.g., 'You are a math tutor who explains concepts in simple steps.')"
+                  rows={10}
+                  className="min-h-48 resize-y"
                 />
               </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          name="voice"
+          control={form.control}
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Voice persona</FormLabel>
+              <Select onValueChange={field.onChange} value={field.value}>
+                <FormControl>
+                  <SelectTrigger aria-label="Select AI agent voice">
+                    <SelectValue placeholder="Choose a voice" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  {AGENT_VOICES.map((voice) => (
+                    <SelectItem key={voice} value={voice}>
+                      {VOICE_LABELS[voice]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <FormMessage />
             </FormItem>
           )}

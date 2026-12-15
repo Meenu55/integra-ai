@@ -32,15 +32,19 @@ export const CommandSelect = ({
   onSearch,
   value,
   placeholder = "Select an option",
+  isSearchable = true,
   className,
 }: Props) => {
   const [open, setOpen] = useState(false);
   const selectedOption = options.find((option) => option.value === value);
 
-  const handleOpenChange = (open: boolean) => {
-    onSearch?.("");
-    setOpen(open);
-  }
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      onSearch?.("");
+    }
+
+    setOpen(nextOpen);
+  };
 
   return (
     <>
@@ -57,20 +61,32 @@ export const CommandSelect = ({
         <div>{selectedOption?.children ?? placeholder}</div>
         <ChevronsUpDownIcon />
       </Button>
-      <CommandResponsiveDialog shouldFilter={!onSearch} open={open} onOpenChange={handleOpenChange}>
-        <CommandInput placeholder="Search..." onValueChange={onSearch} />
+
+      <CommandResponsiveDialog
+        shouldFilter={!onSearch}
+        open={open}
+        onOpenChange={handleOpenChange}
+      >
+        {isSearchable && (
+          <CommandInput
+            placeholder="Search..."
+            onValueChange={onSearch}
+          />
+        )}
+
         <CommandList>
           <CommandEmpty>
             <span className="text-muted-foreground text-sm">
               No options found
             </span>
           </CommandEmpty>
+
           {options.map((option) => (
             <CommandItem
               key={option.id}
               onSelect={() => {
-                onSelect(option.value)
-                setOpen(false);
+                onSelect(option.value);
+                handleOpenChange(false);
               }}
             >
               {option.children}

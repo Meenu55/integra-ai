@@ -1,11 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { PlusIcon, XCircleIcon } from "lucide-react";
+import { CalendarDaysIcon, PlusIcon, XCircleIcon } from "lucide-react";
+import { endOfDay, format, parseISO, startOfDay } from "date-fns";
+import type { DateRange } from "react-day-picker";
 
 import { DEFAULT_PAGE } from "@/constants";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import {
+  getResetMeetingsFilters,
+  hasActiveMeetingsFilters,
+} from "@/lib/filters";
 
 import { StatusFilter } from "./status-filter";
 import { AgentIdFilter } from "./agent-id-filter";
@@ -17,17 +29,36 @@ export const MeetingsListHeader = () => {
   const [filters, setFilters] = useMeetingsFilters();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
-  const isAnyFilterModified =
-    !!filters.status || !!filters.search || !!filters.agentId;
+  const selectedRange: DateRange | undefined =
+    filters.from || filters.to
+      ? {
+          from: filters.from ? parseISO(filters.from) : undefined,
+          to: filters.to ? parseISO(filters.to) : undefined,
+        }
+      : undefined;
 
-  const onClearFilters = () => {
+  const isAnyFilterModified = hasActiveMeetingsFilters(filters);
+
+  const onDateRangeChange = (range: DateRange | undefined) => {
     setFilters({
-      status: null,
-      agentId: "",
-      search: "",
+      from: range?.from ? startOfDay(range.from).toISOString() : "",
+      to: range?.to ? endOfDay(range.to).toISOString() : "",
       page: DEFAULT_PAGE,
     });
   };
+
+  const onClearFilters = () => {
+    setFilters(getResetMeetingsFilters());
+  };
+
+  const dateLabel =
+    selectedRange?.from && selectedRange?.to
+      ? `${format(selectedRange.from, "LLL dd, y")} - ${format(selectedRange.to, "LLL dd, y")}`
+      : selectedRange?.from
+        ? format(selectedRange.from, "LLL dd, y")
+        : selectedRange?.to
+          ? `Until ${format(selectedRange.to, "LLL dd, y")}`
+          : "Date range";
 
   return (
     <>
@@ -45,10 +76,45 @@ export const MeetingsListHeader = () => {
             <MeetingsSearchFilter />
             <StatusFilter />
             <AgentIdFilter />
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" aria-label="Filter meetings by date range">
+                  <CalendarDaysIcon className="size-4" />
+                  {dateLabel}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <Calendar
+                  mode="range"
+                  selected={selectedRange}
+                  onSelect={onDateRangeChange}
+                  numberOfMonths={2}
+                  autoFocus
+                />
+                {(filters.from || filters.to) && (
+                  <div className="border-t p-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => onDateRangeChange(undefined)}
+                    >
+                      Clear date range
+                    </Button>
+                  </div>
+                )}
+              </PopoverContent>
+            </Popover>
             {isAnyFilterModified && (
-              <Button variant="outline" onClick={onClearFilters}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onClearFilters}
+                aria-label="Clear all meeting filters"
+              >
                 <XCircleIcon className="size-4" />
-                Clear
+                Clear filters
               </Button>
             )}
           </div>

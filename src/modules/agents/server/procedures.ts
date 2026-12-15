@@ -1,9 +1,19 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { and, count, desc, eq, getTableColumns, ilike } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  ilike,
+  inArray,
+  notExists,
+} from "drizzle-orm";
 
 import { db } from "@/db";
 import { agents, meetings } from "@/db/schema";
+import { streamVideo } from "@/lib/stream-video";
 import { createTRPCRouter, protectedProcedure } from "@/trpc/init";
 import {
   DEFAULT_PAGE,
@@ -38,13 +48,54 @@ export const agentsRouter = createTRPCRouter({
       const [removeAgent] = await db
         .delete(agents)
         .where(
-          and(eq(agents.id, input.id), eq(agents.userId, ctx.auth.user.id))
+          and(
+            eq(agents.id, input.id),
+            eq(agents.userId, ctx.auth.user.id),
+            notExists(
+              db
+                .select({ id: meetings.id })
+                .from(meetings)
+                .where(
+                  and(
+                    eq(meetings.agentId, input.id),
+                    inArray(meetings.status, ["active", "processing"])
+                  )
+                )
+            )
+          )
         )
         .returning();
 
       if (!removeAgent) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Agent not found" });
+        const [existingAgent] = await db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(eq(agents.id, input.id), eq(agents.userId, ctx.auth.user.id))
+          );
+
+        if (!existingAgent) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Agent not found",
+          });
+        }
+
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Cannot delete an agent with active or processing meetings.",
+        });
       }
+
+      try {
+        await streamVideo.deleteUsers({ user_ids: [removeAgent.id] });
+      } catch (error) {
+        console.error("Failed to delete Stream Video user for agent", {
+          agentId: removeAgent.id,
+          error,
+        });
+      }
+
       return removeAgent;
     }),
   getOne: protectedProcedure

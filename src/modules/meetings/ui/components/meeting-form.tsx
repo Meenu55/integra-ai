@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTRPC } from "@/trpc/client";
 
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { CommandSelect } from "@/components/command-select";
 import { GeneratedAvatar } from "@/components/generated-avatar";
@@ -53,7 +54,7 @@ export const MeetingForm = ({
   const createMeeting = useMutation(
     trpc.meetings.create.mutationOptions({
       onSuccess: async (data) => {
-        toast.success(isEdit ? "Meeting updated!" : "Meeting created!");
+        toast.success("Meeting created!");
         queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({}));
 
         // TODO: Invalidate free tier usage
@@ -71,7 +72,7 @@ export const MeetingForm = ({
   const updateMeeting = useMutation(
     trpc.meetings.update.mutationOptions({
       onSuccess: async () => {
-        toast.success(isEdit ? "Agent updated!" : "Agent created!");
+        toast.success("Meeting updated!");
         queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({}));
 
         if (initialValues?.id) {
@@ -94,6 +95,7 @@ export const MeetingForm = ({
     defaultValues: {
       name: initialValues?.name ?? "",
       agentId: initialValues?.agentId ?? "",
+      agenda: initialValues?.agenda ?? "",
     },
   });
 
@@ -164,6 +166,28 @@ export const MeetingForm = ({
                     className="text-primary hover:underline"
                     onClick={() => setOpenNewAgentDialog(true)}
                   >Create new agent</button>
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            name="agenda"
+            control={form.control}
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Meeting Agenda / Context Notes</FormLabel>
+                <FormControl>
+                  <Textarea
+                    {...field}
+                    value={field.value ?? ""}
+                    maxLength={4_000}
+                    placeholder="Add topics, goals, or context for the AI assistant"
+                    rows={5}
+                  />
+                </FormControl>
+                <FormDescription>
+                  Optional. Up to 4,000 characters.
                 </FormDescription>
                 <FormMessage />
               </FormItem>

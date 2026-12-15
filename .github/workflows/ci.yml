@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # The README uses --legacy-peer-deps for React 19, so CI does the same.
+      # (npm ci is not used because package-lock.json is currently out of sync
+      # with package.json.)
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+  build:
+    name: Build (type check)
+    runs-on: ubuntu-latest
+
+    # Placeholder values only, so the build can run without real secrets.
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      DATABASE_URL: "postgresql://user:password@localhost:5432/integra"
+      BETTER_AUTH_SECRET: "ci-placeholder-secret"
+      BETTER_AUTH_URL: "http://localhost:3000"
+      GITHUB_CLIENT_ID: "placeholder"
+      GITHUB_CLIENT_SECRET: "placeholder"
+      GOOGLE_CLIENT_ID: "placeholder"
+      GOOGLE_CLIENT_SECRET: "placeholder"
+      STREAM_API_KEY: "placeholder"
+      STREAM_API_SECRET: "placeholder"
+      NEXT_PUBLIC_STREAM_VIDEO_API_KEY: "placeholder"
+      STREAM_VIDEO_SECRET_KEY: "placeholder"
+      NEXT_PUBLIC_STREAM_CHAT_API_KEY: "placeholder"
+      STREAM_CHAT_SECRET_KEY: "placeholder"
+      OPENAI_API_KEY: "placeholder"
+      INNGEST_SIGNING_KEY: "placeholder"
+      NEXT_PUBLIC_APP_URL: "http://localhost:3000"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      # `next build` also type-checks. It already fails on main today because of
+      # existing type errors, so it only warns for now instead of blocking PRs.
+      # Remove `continue-on-error` once main builds cleanly.
+      - name: Build
+        id: build
+        continue-on-error: true
+        run: npm run build
+
+      - name: Report build result
+        if: steps.build.outcome == 'failure'
+        run: |
+          echo "::warning title=Build failing::npm run build failed. This is not blocking yet, but please check the Build step output."
+          echo "### Build failed (non-blocking for now)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open the Build step above to see the error." >> "$GITHUB_STEP_SUMMARY"

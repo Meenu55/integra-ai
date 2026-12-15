@@ -23,19 +23,36 @@ export const MeetingsView = () => {
       ...filters,
     })
   );
+
+  const hasActiveFilters = Boolean(
+    filters.search.trim() ||
+      filters.status ||
+      filters.agentId ||
+      filters.from ||
+      filters.to ||
+      filters.page > 1
+  );
+
   return (
     <div className="flex-1 pb-4 px-4 md:px-8 flex flex-col gap-y-4">
       <DataTable
         data={data.items}
         columns={columns}
         onRowClick={(row) => router.push(`/meetings/${row.id}`)}
+        emptyMessage={
+          data.items.length === 0
+            ? hasActiveFilters
+              ? "No matching results found."
+              : null
+            : undefined
+        }
       />
       <DataPagination
         page={filters.page}
         totalPages={data.totalPages}
         onPageChange={(page) => setFilters({ page })}
       />
-      {data.items.length === 0 && (
+      {data.items.length === 0 && !hasActiveFilters && (
         <EmptyState
           title="Create your first meeting"
           description="Schedule a meeting and invite an agent to join. Agents will follow your instructions and interact with participants during the call."

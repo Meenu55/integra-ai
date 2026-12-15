@@ -1,0 +1,90 @@
+
+name: PR Labeler
+
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: write
+  issues: write
+  contents: read
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Apply labels from linked issue and mandatory labels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+
+          gh_retry() {
+            local attempt=1 output status
+            while (( attempt <= 3 )); do
+              if output=$(gh "$@" 2>&1); then
+                printf '%s\n' "$output"
+                return 0
+              else
+                status=$?
+              fi
+
+              printf '%s\n' "$output" >&2
+              if (( attempt == 3 )) || [[ ! "$output" =~ (^|[^0-9])(408|429|5[0-9]{2})([^0-9]|$) ]]; then
+                return "$status"
+              fi
+
+              sleep "$((attempt * 2))"
+              ((attempt++))
+            done
+          }
+
+          # WOCS label is mandatory
+          gh_retry pr edit "$PR" --repo "$REPO" \
+            --add-label "wocs"
+
+          # Labels already on the PR. A mentor may have changed the level by hand,
+          # and this workflow re-runs on every push, so never override that choice.
+          PR_LABELS=$(gh_retry pr view "$PR" --repo "$REPO" --json labels --jq '.labels[].name')
+          HAS_LEVEL=false
+          if printf '%s\n' "$PR_LABELS" | grep -Eq '^level [123]$'; then
+            HAS_LEVEL=true
+          fi
+
+          # Extract linked issue number
+          ISSUE=$(printf '%s' "$BODY" |
+            grep -Eio '(close[sd]?|fix(e[sd])?|resolve[sd]?):? #[0-9]+' |
+            grep -Eo '[0-9]+' |
+            head -n 1 || true)
+
+          if [[ -z "$ISSUE" ]]; then
+            echo "No linked issue found. Applied wocs label only."
+            exit 0
+          fi
+
+          echo "Linked issue: #$ISSUE"
+
+          ISSUE_DATA=$(gh_retry api "repos/$REPO/issues/$ISSUE")
+
+          # Read the labels attached to the linked issue. If the PR already has a
+          # level label, skip the issue's level labels so levels never stack.
+          LABELS=$(echo "$ISSUE_DATA" | jq -r --argjson has_level "$HAS_LEVEL" '
+            [.labels[].name
+              | select(($has_level | not) or (test("^level [123]$") | not))
+            ] | join(",")')
+
+          if [[ -n "$LABELS" ]]; then
+            gh_retry pr edit "$PR" --repo "$REPO" \
+              --add-label "$LABELS"
+
+            echo "Applied issue labels: $LABELS"
+          else
+            echo "No labels found on linked issue #$ISSUE."
+          fi
+
+          echo "PR labeling completed."
