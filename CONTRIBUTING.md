@@ -14,6 +14,7 @@ Integra.AI is an AI-powered video meeting platform. It combines real-time video 
 - [URL Filtering and Pagination](docs/filtering-and-pagination.md)
 - [Stream Webhook & Local Tunneling Setup](#stream-webhook--local-tunneling-setup)
 - [Meeting Event and Summary Processing Lifecycle](#meeting-event-and-summary-processing-lifecycle)
+- [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md)
 - [Agent templates, avatars, and meeting states](docs/agents-and-meeting-states.md)
 - [URL Filtering and Pagination](docs/filtering-and-pagination.md) — URL query state, server prefetching, client synchronization, and list pagination.
 - [Development guidelines](#development-guidelines)
@@ -212,7 +213,7 @@ ngrok http 3000
 
 Copy the `https://...` forwarding address shown by ngrok. It is the public base URL for your local application; use it as the host in the Stream endpoint below.
 
-The repository's `npm run dev:webhook` script runs `node init` and then starts ngrok on port `3000` with an explicit `--url` static-domain option. The script does not start Next.js. Its configured domain is not portable to other ngrok accounts: replace the option's domain in `package.json` with a static domain assigned to your own ngrok account before using that script. Alternatively, use `ngrok http 3000` directly to get the forwarding URL for the current tunnel session.
+The repository's `npm run dev:webhook` script starts ngrok on port `3000` using the static domain configured in `package.json`. The script only starts the ngrok tunnel; it does not start the Next.js application. Before using it, replace the configured domain with a static domain assigned to your own ngrok account. Alternatively, run `ngrok http 3000` directly to obtain a forwarding URL for the current tunnel session.
 
 ### Stream Dashboard configuration
 
@@ -268,6 +269,8 @@ The `dev:webhook` script in `package.json` uses ngrok's `--url` option for a sta
 | Events are not reaching the application | Check Stream's webhook delivery status/logs, the subscribed event name, the current ngrok forwarding URL, and that Next.js and ngrok are both running. Only the six listed event types have application behavior. |
 
 ## Meeting Event and Summary Processing Lifecycle
+
+> For detailed documentation on the Inngest client setup, `meetings/processing` step workflow, `onFailure` handling, `retrySummaryProcessing` safeguards, and simulating events in the Inngest Dev UI, see [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md).
 
 ### A. Architecture overview
 
