@@ -9,6 +9,7 @@ import {
   ilike,
   inArray,
   notExists,
+  sql,
 } from "drizzle-orm";
 
 import { db } from "@/db";
@@ -22,7 +23,8 @@ import {
   MIN_PAGE_SIZE,
 } from "@/constants";
 
-import { agentsInsertSchema, agentsUpdateSchema } from "../schemas";
+import { agentGetOneSchema, agentsInsertSchema, agentsUpdateSchema } from "../schemas";
+import { MeetingStatus } from "@/modules/meetings/types";
 
 export const agentsRouter = createTRPCRouter({
   update: protectedProcedure
@@ -99,13 +101,52 @@ export const agentsRouter = createTRPCRouter({
       return removeAgent;
     }),
   getOne: protectedProcedure
-    .input(z.object({ id: z.string() }))
+    .input(agentGetOneSchema)
     .query(async ({ input, ctx }) => {
+      const { page, pageSize, search, status } = input;
       const [existingAgent] = await db
         .select({
-          // TODO: Change to actual count
           ...getTableColumns(agents),
-          meetingCount: db.$count(meetings, eq(agents.id, meetings.agentId)),
+          totalMeetings: db.$count(
+            meetings,
+            and(
+              eq(agents.id, meetings.agentId),
+              eq(meetings.userId, ctx.auth.user.id)
+            )
+          ),
+          completedMeetings: db.$count(
+            meetings,
+            and(
+              eq(agents.id, meetings.agentId),
+              eq(meetings.userId, ctx.auth.user.id),
+              eq(meetings.status, MeetingStatus.Completed)
+            )
+          ),
+          upcomingMeetings: db.$count(
+            meetings,
+            and(
+              eq(agents.id, meetings.agentId),
+              eq(meetings.userId, ctx.auth.user.id),
+              eq(meetings.status, MeetingStatus.Upcoming)
+            )
+          ),
+          cancelledMeetings: db.$count(
+            meetings,
+            and(
+              eq(agents.id, meetings.agentId),
+              eq(meetings.userId, ctx.auth.user.id),
+              eq(meetings.status, MeetingStatus.Cancelled)
+            )
+          ),
+          totalCallDuration: sql<number>`coalesce((
+            select sum(extract(epoch from (m.ended_at - m.started_at)))
+            from meetings m
+            where m.agent_id = ${agents.id}
+              and m.user_id = ${ctx.auth.user.id}
+              and m.status = ${MeetingStatus.Completed}
+              and m.started_at is not null
+              and m.ended_at is not null
+          ), 0)`,
         })
         .from(agents)
         .where(
@@ -116,7 +157,38 @@ export const agentsRouter = createTRPCRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Agent not found" });
       }
 
-      return existingAgent;
+      const meetingConditions = and(
+        eq(meetings.agentId, input.id),
+        eq(meetings.userId, ctx.auth.user.id),
+        search ? ilike(meetings.name, `%${search}%`) : undefined,
+        status ? eq(meetings.status, status) : undefined
+      );
+
+      const meetingItems = await db
+        .select({
+          ...getTableColumns(meetings),
+          duration: sql<number>`coalesce(extract(epoch from (ended_at - started_at)), 0)`,
+        })
+        .from(meetings)
+        .where(meetingConditions)
+        .orderBy(desc(meetings.createdAt), desc(meetings.id))
+        .limit(pageSize)
+        .offset((page - 1) * pageSize);
+
+      const [meetingTotal] = await db
+        .select({ count: count() })
+        .from(meetings)
+        .where(meetingConditions);
+
+      return {
+        ...existingAgent,
+        meetingCount: existingAgent.totalMeetings,
+        meetings: {
+          items: meetingItems,
+          total: meetingTotal.count,
+          totalPages: Math.ceil(meetingTotal.count / pageSize),
+        },
+      };
     }),
 
   getMany: protectedProcedure

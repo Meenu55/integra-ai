@@ -1,9 +1,12 @@
 "use client";
 
 import { toast } from "sonner";
-import { useState } from "react";
-import { VideoIcon, AudioLinesIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { format } from "date-fns";
+import { VideoIcon, AudioLinesIcon, ClockFadingIcon } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ColumnDef } from "@tanstack/react-table";
 import {
   useMutation,
   useQueryClient,
@@ -17,9 +20,15 @@ import { ErrorState } from "@/components/error-state";
 import { useConfirm } from "@/hooks/use-confirm";
 import { LoadingState } from "@/components/loading-state";
 import { GeneratedAvatar } from "@/components/generated-avatar";
+import { DataTable } from "@/components/data-table";
+import { DataPagination } from "@/components/data-pagination";
+import { EmptyState } from "@/components/empty-state";
+import { Input } from "@/components/ui/input";
+import { formatDuration } from "@/lib/utils";
 
 import { UpdateAgentDialog } from "../components/update-agent-dialog";
 import { AgentIdViewHeader } from "../components/agent-id-view-header";
+import { MeetingStatus } from "@/modules/meetings/types";
 
 interface Props {
   agentId: string;
@@ -42,9 +51,80 @@ export const AgentIdView = ({ agentId }: Props) => {
   const queryClient = useQueryClient();
 
   const [updateAgentDialogOpen, setUpdateAgentDialogOpen] = useState(false);
+  const [meetingPage, setMeetingPage] = useState(1);
+  const [meetingSearchInput, setMeetingSearchInput] = useState("");
+  const [meetingSearch, setMeetingSearch] = useState("");
+  const [meetingStatus, setMeetingStatus] = useState<MeetingStatus | undefined>();
 
-  const { data } = useSuspenseQuery(
-    trpc.agents.getOne.queryOptions({ id: agentId })
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setMeetingSearch(meetingSearchInput);
+    }, 300);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [meetingSearchInput]);
+
+  const { data, isFetching } = useSuspenseQuery(
+    trpc.agents.getOne.queryOptions({
+      id: agentId,
+      page: meetingPage,
+      pageSize: 10,
+      search: meetingSearch || undefined,
+      status: meetingStatus,
+    })
+  );
+  const isMeetingHistoryLoading =
+    isFetching || meetingSearchInput !== meetingSearch;
+
+  const meetingColumns = useMemo<ColumnDef<(typeof data.meetings.items)[number]>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Meeting name",
+        cell: ({ row }) => (
+          <Link
+            href={`/meetings/${row.original.id}`}
+            onClick={(event) => event.stopPropagation()}
+            className="font-medium capitalize underline-offset-4 hover:underline"
+          >
+            {row.original.name}
+          </Link>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }) => (
+          <Badge variant="outline" className="capitalize">
+            {row.original.status}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: "createdAt",
+        header: "Date and time",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap">
+            {row.original.startedAt
+              ? format(row.original.startedAt, "MMM d, yyyy h:mm a")
+              : format(row.original.createdAt, "MMM d, yyyy h:mm a")}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "duration",
+        header: "Duration",
+        cell: ({ row }) => (
+          <Badge variant="outline" className="flex w-fit items-center gap-x-2">
+            <ClockFadingIcon className="size-4 text-blue-700" />
+            {row.original.duration != null
+              ? formatDuration(row.original.duration)
+              : "No duration"}
+          </Badge>
+        ),
+      },
+    ],
+    []
   );
 
   const removeAgent = useMutation(
@@ -100,13 +180,9 @@ export const AgentIdView = ({ agentId }: Props) => {
               <h2 className="text-2xl font-medium">{data.name}</h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant="outline"
-                className="flex items-center gap-x-2 [&>svg]:size-4"
-              >
+              <Badge variant="outline" className="flex items-center gap-x-2 [&>svg]:size-4">
                 <VideoIcon className="text-blue-700" />
-                {data.meetingCount}{" "}
-                {data.meetingCount === 1 ? "meeting" : "meetings"}
+                {data.totalMeetings} {data.totalMeetings === 1 ? "meeting" : "meetings"}
               </Badge>
               <Badge variant="secondary" className="flex items-center gap-2">
                 <AudioLinesIcon className="size-4" />
@@ -119,6 +195,79 @@ export const AgentIdView = ({ agentId }: Props) => {
             </div>
           </div>
         </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          {[
+            ["Total Meetings", data.totalMeetings],
+            ["Completed Meetings", data.completedMeetings],
+            ["Upcoming Meetings", data.upcomingMeetings],
+            ["Cancelled Meetings", data.cancelledMeetings],
+            ["Total Call Duration", formatDuration(data.totalCallDuration)],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-lg border bg-white p-4">
+              <p className="text-sm text-muted-foreground">{label}</p>
+              <p className="mt-2 text-xl font-semibold">{value}</p>
+            </div>
+          ))}
+        </div>
+        <section className="rounded-lg border bg-white p-4 md:p-5">
+          <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <h3 className="text-lg font-medium">Meeting history</h3>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                className="bg-white sm:w-56"
+                placeholder="Filter by name"
+                value={meetingSearchInput}
+                onChange={(event) => {
+                  setMeetingSearchInput(event.target.value);
+                  setMeetingPage(1);
+                }}
+              />
+              <select
+                className="h-9 rounded-md border border-input bg-white px-3 text-sm"
+                value={meetingStatus ?? ""}
+                onChange={(event) => {
+                  setMeetingStatus((event.target.value || undefined) as MeetingStatus | undefined);
+                  setMeetingPage(1);
+                }}
+                aria-label="Filter meetings by status"
+              >
+                <option value="">All statuses</option>
+                {Object.values(MeetingStatus).map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {isMeetingHistoryLoading ? (
+            <div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">
+              Loading meeting history...
+            </div>
+          ) : data.meetings.items.length > 0 ? (
+            <>
+              <DataTable
+                data={data.meetings.items}
+                columns={meetingColumns}
+                onRowClick={(meeting) => router.push(`/meetings/${meeting.id}`)}
+              />
+              <DataPagination
+                page={meetingPage}
+                totalPages={data.meetings.totalPages}
+                onPageChange={setMeetingPage}
+              />
+            </>
+          ) : meetingSearch || meetingStatus ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              No meetings match the selected filters.
+            </p>
+          ) : (
+            <EmptyState
+              title="No meetings yet"
+              description="Meetings associated with this agent will appear here."
+            />
+          )}
+        </section>
       </div>
     </>
   );
