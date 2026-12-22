@@ -314,7 +314,7 @@ export const meetingsRouter = createTRPCRouter({
     .input(meetingsUpdateSchema)
     .mutation(async ({ ctx, input }) => {
       const [existingMeeting] = await db
-        .select({ id: meetings.id, agentId: meetings.agentId })
+        .select({ id: meetings.id, agentId: meetings.agentId, status: meetings.status })
         .from(meetings)
         .where(
           and(eq(meetings.id, input.id), eq(meetings.userId, ctx.auth.user.id))
@@ -328,6 +328,12 @@ export const meetingsRouter = createTRPCRouter({
       }
 
       const agentChanged = input.agentId !== existingMeeting.agentId;
+      if (agentChanged && existingMeeting.status !== MeetingStatus.Upcoming) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Cannot change the agent of a meeting that is not upcoming.",
+        });
+      }
       if (agentChanged) {
         const [ownedAgent] = await db
           .select({ id: agents.id })
@@ -350,7 +356,9 @@ export const meetingsRouter = createTRPCRouter({
       const [updatedMeeting] = await db
         .update(meetings)
         .set({
-          ...input,
+          name: input.name,
+          ...(agentChanged ? { agentId: input.agentId } : {}),
+          updatedAt: new Date(),
           ...(input.agenda === undefined
             ? {}
             : { agenda: input.agenda?.trim() ? input.agenda : null }),
@@ -359,6 +367,8 @@ export const meetingsRouter = createTRPCRouter({
           and(
             eq(meetings.id, input.id),
             eq(meetings.userId, ctx.auth.user.id),
+            // Recheck status at write time to guard concurrent lifecycle transitions.
+            agentChanged ? eq(meetings.status, MeetingStatus.Upcoming) : undefined,
             agentChanged
               ? exists(
                   db
@@ -377,6 +387,22 @@ export const meetingsRouter = createTRPCRouter({
         .returning();
 
       if (!updatedMeeting) {
+        const [currentMeeting] = await db
+          .select({ status: meetings.status })
+          .from(meetings)
+          .where(
+            and(eq(meetings.id, input.id), eq(meetings.userId, ctx.auth.user.id))
+          );
+
+        if (!currentMeeting) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+        }
+        if (agentChanged && currentMeeting.status !== MeetingStatus.Upcoming) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Cannot change the agent of a meeting that is not upcoming.",
+          });
+        }
         throw new TRPCError({
           code: "NOT_FOUND",
           message: agentChanged ? "Agent not found" : "Meeting not found",
