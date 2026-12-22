@@ -1,3 +1,4 @@
+import { assertAgentChangeAllowed, meetingUpdateFields } from "@/lib/update-fields";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
@@ -328,12 +329,7 @@ export const meetingsRouter = createTRPCRouter({
       }
 
       const agentChanged = input.agentId !== existingMeeting.agentId;
-      if (agentChanged && existingMeeting.status !== MeetingStatus.Upcoming) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Cannot change the agent of a meeting that is not upcoming.",
-        });
-      }
+      assertAgentChangeAllowed(agentChanged, existingMeeting.status);
       if (agentChanged) {
         const [ownedAgent] = await db
           .select({ id: agents.id })
@@ -355,14 +351,7 @@ export const meetingsRouter = createTRPCRouter({
 
       const [updatedMeeting] = await db
         .update(meetings)
-        .set({
-          name: input.name,
-          ...(agentChanged ? { agentId: input.agentId } : {}),
-          updatedAt: new Date(),
-          ...(input.agenda === undefined
-            ? {}
-            : { agenda: input.agenda?.trim() ? input.agenda : null }),
-        })
+        .set(meetingUpdateFields(input, agentChanged))
         .where(
           and(
             eq(meetings.id, input.id),
@@ -397,12 +386,7 @@ export const meetingsRouter = createTRPCRouter({
         if (!currentMeeting) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
         }
-        if (agentChanged && currentMeeting.status !== MeetingStatus.Upcoming) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: "Cannot change the agent of a meeting that is not upcoming.",
-          });
-        }
+        assertAgentChangeAllowed(agentChanged, currentMeeting.status);
         throw new TRPCError({
           code: "NOT_FOUND",
           message: agentChanged ? "Agent not found" : "Meeting not found",
