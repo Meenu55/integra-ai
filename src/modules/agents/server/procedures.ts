@@ -32,7 +32,12 @@ export const agentsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const [updatedAgent] = await db
         .update(agents)
-        .set(input)
+        .set({
+          name: input.name,
+          instructions: input.instructions,
+          voice: input.voice,
+          updatedAt: new Date(),
+        })
         .where(
           and(eq(agents.id, input.id), eq(agents.userId, ctx.auth.user.id))
         )
