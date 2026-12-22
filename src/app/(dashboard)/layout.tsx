@@ -11,7 +11,7 @@ const Layout = ({ children }: Props) => {
   return (
     <SidebarProvider>
       <DashboardSidebar />
-      <main className="flex flex-col h-screen w-screen bg-muted">
+      <main className="flex min-w-0 flex-1 flex-col h-screen bg-muted">
         <DashboardNavbar />
         {children}
       </main>
