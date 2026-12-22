@@ -7,12 +7,11 @@ import { agents, meetings, user } from "@/db/schema";
 import { inngest } from "@/inngest/client";
 
 import { StreamTranscriptItem } from "@/modules/meetings/types";
+import { buildMeetingAgentInstructions } from "@/modules/meetings/utils/build-meeting-agent-instructions";
 
 export const SUMMARY_FAILURE_MESSAGE = "Summary generation failed. Please retry.";
 
-const summarizer = createAgent({
-  name: "summarizer",
-  system: `
+const summarizerInstructions = `
         You are an expert summarizer. You write readable, concise, simple content. You are given a transcript of a meeting and you need to summarize it.
 
         Use the following markdown structure for every output:
@@ -32,9 +31,7 @@ const summarizer = createAgent({
         #### Next Section
         - Feature X automatically does Y
         - Mention of integration with Z
-    `.trim(),
-  model: openai({ model: "gpt-4o", apiKey: process.env.OPENAI_API_KEY }),
-});
+    `.trim();
 
 export const meetingsProcessing = inngest.createFunction(
   {
@@ -122,6 +119,25 @@ export const meetingsProcessing = inngest.createFunction(
           },
         };
       });
+    });
+
+    const meetingContext = await step.run("load-meeting-context", async () => {
+      const [meeting] = await db
+        .select({ name: meetings.name, agenda: meetings.agenda })
+        .from(meetings)
+        .where(eq(meetings.id, event.data.meetingId));
+
+      return meeting ?? null;
+    });
+
+    const summarizer = createAgent({
+      name: "summarizer",
+      system: buildMeetingAgentInstructions(
+        summarizerInstructions,
+        meetingContext?.name ?? "",
+        meetingContext?.agenda
+      ),
+      model: openai({ model: "gpt-4o", apiKey: process.env.OPENAI_API_KEY }),
     });
 
     const { output } = await summarizer.run(

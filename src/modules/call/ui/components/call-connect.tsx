@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { LoaderIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -19,6 +19,8 @@ import { CallUI } from "./call-ui";
 interface Props {
   meetingId: string;
   meetingName: string;
+  agentId: string;
+  agentName: string;
   userId: string;
   userName: string;
   userImage: string;
@@ -27,6 +29,8 @@ interface Props {
 export const CallConnect = ({
   meetingId,
   meetingName,
+  agentId,
+  agentName,
   userId,
   userName,
   userImage,
@@ -88,7 +92,11 @@ export const CallConnect = ({
   return (
     <StreamVideo client={client}>
       <StreamCall call={call}>
-        <CallUI meetingName={meetingName} />
+        <CallUI
+          meetingName={meetingName}
+          agentId={agentId}
+          agentName={agentName}
+        />
       </StreamCall>
     </StreamVideo>
   );

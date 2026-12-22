@@ -13,6 +13,8 @@ Integra.AI is an AI-powered video meeting platform. It combines real-time video 
 - [Project Architecture and Module Layout](#project-architecture-and-module-layout)
 - [Stream Webhook & Local Tunneling Setup](#stream-webhook--local-tunneling-setup)
 - [Meeting Event and Summary Processing Lifecycle](#meeting-event-and-summary-processing-lifecycle)
+- [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md)
+- [Agent templates, avatars, and meeting states](docs/agents-and-meeting-states.md)
 - [Development guidelines](#development-guidelines)
 - [Working on an issue](#working-on-an-issue)
 - [Commit and pull request guidelines](#commit-and-pull-request-guidelines)
@@ -112,6 +114,9 @@ Update the placeholders with your own development credentials. Configure only th
 
 Keep `.env.local` private and never commit it. Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser, so never place secrets in them.
 
+If you run into setup, database, dependency, webhook, camera/microphone, OpenAI, or Inngest issues, see the [Troubleshooting & FAQ](docs/troubleshooting-faq.md).
+
+
 Depending on the features you run, the application may require credentials for services such as:
 
 - PostgreSQL / Neon (`DATABASE_URL`)
@@ -206,7 +211,7 @@ ngrok http 3000
 
 Copy the `https://...` forwarding address shown by ngrok. It is the public base URL for your local application; use it as the host in the Stream endpoint below.
 
-The repository's `npm run dev:webhook` script runs `node init` and then starts ngrok on port `3000` with an explicit `--url` static-domain option. The script does not start Next.js. Its configured domain is not portable to other ngrok accounts: replace the option's domain in `package.json` with a static domain assigned to your own ngrok account before using that script. Alternatively, use `ngrok http 3000` directly to get the forwarding URL for the current tunnel session.
+The repository's `npm run dev:webhook` script starts ngrok on port `3000` using the static domain configured in `package.json`. The script only starts the ngrok tunnel; it does not start the Next.js application. Before using it, replace the configured domain with a static domain assigned to your own ngrok account. Alternatively, run `ngrok http 3000` directly to obtain a forwarding URL for the current tunnel session.
 
 ### Stream Dashboard configuration
 
@@ -262,6 +267,8 @@ The `dev:webhook` script in `package.json` uses ngrok's `--url` option for a sta
 | Events are not reaching the application | Check Stream's webhook delivery status/logs, the subscribed event name, the current ngrok forwarding URL, and that Next.js and ngrok are both running. Only the six listed event types have application behavior. |
 
 ## Meeting Event and Summary Processing Lifecycle
+
+> For detailed documentation on the Inngest client setup, `meetings/processing` step workflow, `onFailure` handling, `retrySummaryProcessing` safeguards, and simulating events in the Inngest Dev UI, see [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md).
 
 ### A. Architecture overview
 
@@ -513,6 +520,8 @@ git switch -c feat/transcript-search-filter
 
 Work only on the issue you are addressing. If you discover a related problem, mention it in the issue or pull request rather than silently expanding the scope.
 
+Before claiming an issue or opening a PR, read the [GitHub Actions and Contributor Workflows guide](docs/ci-and-contributor-workflows.md) for the `/claim` process, issue-linking syntax, automatic labels and assignment checks, and CI behaviour.
+
 ## Commit and pull request guidelines
 
 ### Commits
@@ -580,6 +589,8 @@ Do not mark an issue as complete or claim tests passed unless you have verified 
 
 Run the checks relevant to your contribution before opening or updating a pull request.
 
+See the [Testing Guide](docs/testing-guide.md) for the unit test setup (`node:test`, `node:assert`, and `tsx`), the commands to run the tests, file naming conventions, and how to test code that uses browser APIs or external services.
+
 At minimum, inspect the available scripts:
 
 ```bash
@@ -626,3 +637,49 @@ AI coding tools may be used as assistance, but contributors remain responsible f
 - For sensitive conduct concerns, follow the private reporting guidance in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); do not post private or personal information in a public issue.
 
 Thank you for helping make Integra.AI better!
+
+
+---
+
+## Contribution quality standards
+
+Integra.AI is built and maintained by volunteers. We value quality over quantity. Labels, levels and points recognise real work. They are never the goal, and a merged PR is not guaranteed by opening one.
+
+### What counts as a meaningful contribution
+
+- It fixes a real, reproducible problem, adds a requested feature, improves documentation accurately, or adds useful tests.
+- It is linked to a real issue and stays within that issue's scope.
+- The code builds, you have tested it, and the PR description honestly says how.
+- You understand every line you submit and can explain it during review.
+
+### What we do not accept
+
+- PRs that only change whitespace, line endings, blank lines or formatting, or that reformat unrelated code.
+- PRs whose changes do not match their title or description.
+- PRs or issues opened mainly to collect points, including issues created without a real problem so that you can claim them.
+- Several PRs opened within minutes of each other without testing, or duplicate and overlapping PRs for the same issue.
+- Unverified claims, such as saying that tests or the build pass when you have not run them.
+- Leftover merge markers, pasted branch names, duplicated imports, or generated code you cannot explain.
+- Any attempt to manipulate labels, levels, assignments, CI checks or the review process, or to sabotage the repository.
+
+### Issues
+
+- Search existing issues first, and describe a real problem with steps to reproduce it.
+- Claim one issue at a time and wait for assignment before starting. Maintainers assign in the order people asked.
+- Maintainers may close issues that are duplicates, have no real problem behind them, or were opened to farm points.
+
+### Pull request checklist
+
+- The PR is linked to its issue and changes only what the issue needs.
+- You ran `npm run lint` and `npm run build`. If `main` already has known failures, say which ones are not yours.
+- The description explains what changed and how you tested it, with screenshots for UI changes.
+- You reply to review comments and update the PR when asked.
+
+### Review and consequences
+
+- Maintainers may request changes, ask you to split a PR, change or remove labels and levels, or decline an assignment.
+- PRs with no meaningful change, or that break these standards, may be closed without merging, together with any issue opened only for them.
+- Repeated or deliberate violations may lead to being unassigned, being blocked from the repository, and being reported to the programme organisers.
+- Levels are set by maintainers and are final once a PR is merged.
+
+These standards also apply to AI-assisted work. See the [Code of Conduct](CODE_OF_CONDUCT.md) for the behaviour we expect from everyone.

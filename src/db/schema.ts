@@ -84,6 +84,7 @@ export const meetings = pgTable("meetings", {
     .primaryKey()
     .$defaultFn(() => nanoid()),
   name: text("name").notNull(),
+  agenda: text("agenda"),
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),

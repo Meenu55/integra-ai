@@ -27,5 +27,12 @@ export const CallView = ({ meetingId }: Props) => {
     );
   }
 
-  return <CallProvider meetingId={meetingId} meetingName={data.name} />;
+  return (
+    <CallProvider
+      meetingId={meetingId}
+      meetingName={data.name}
+      agentId={data.agent.id}
+      agentName={data.agent.name}
+    />
+  );
 };

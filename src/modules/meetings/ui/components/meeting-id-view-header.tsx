@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { copyMeetingCallLink } from "../utils/copy-meeting-link";
+import { copyMeetingCallLink } from "../../utils/copy-meeting-link";
 
 import {
   DropdownMenu,

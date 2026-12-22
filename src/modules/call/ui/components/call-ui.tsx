@@ -9,9 +9,11 @@ import { CallEnded } from "./call-ended";
 
 interface Props {
   meetingName: string;
+  agentId: string;
+  agentName: string;
 }
 
-export const CallUI = ({ meetingName }: Props) => {
+export const CallUI = ({ meetingName, agentId, agentName }: Props) => {
   const call = useCall();
   const [show, setShow] = useState<"lobby" | "call" | "ended">("lobby");
   const leaving = useRef(false);
@@ -57,7 +59,12 @@ export const CallUI = ({ meetingName }: Props) => {
     <StreamTheme className="h-full">
       {show === "lobby" && <CallLobby onJoin={handleJoin} />}
       {show === "call" && (
-        <CallActive onLeave={handleLeave} meetingName={meetingName} />
+        <CallActive
+          onLeave={handleLeave}
+          meetingName={meetingName}
+          agentId={agentId}
+          agentName={agentName}
+        />
       )}
       {show === "ended" && <CallEnded meetingName={meetingName} />}
     </StreamTheme>

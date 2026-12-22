@@ -29,6 +29,7 @@ import {
 import { MeetingStatus, StreamTranscriptItem } from "../types";
 import { meetingsInsertSchema, meetingsUpdateSchema } from "../schemas";
 import { streamChat } from "@/lib/stream-chat";
+import { withRegularStreamRole } from "./stream-user";
 import { inngest } from "@/inngest/client";
 import { SUMMARY_FAILURE_MESSAGE } from "@/inngest/functions";
 
@@ -89,10 +90,9 @@ export const meetingsRouter = createTRPCRouter({
     }),
   generateChatToken: protectedProcedure.mutation(async ({ ctx }) => {
     const token = streamChat.createToken(ctx.auth.user.id);
-    await streamChat.upsertUser({
-      id: ctx.auth.user.id,
-      role: "admin",
-    });
+    await streamChat.upsertUser(
+      withRegularStreamRole({ id: ctx.auth.user.id })
+    );
     return token;
   }),
   getTranscript: protectedProcedure
@@ -222,14 +222,13 @@ export const meetingsRouter = createTRPCRouter({
     }),
   generateToken: protectedProcedure.mutation(async ({ ctx }) => {
     await streamVideo.upsertUsers([
-      {
+      withRegularStreamRole({
         id: ctx.auth.user.id,
         name: ctx.auth.user.name,
-        role: "admin",
         image:
           ctx.auth.user.image ??
           generateAvatarUri({ seed: ctx.auth.user.name, variant: "initials" }),
-      },
+      }),
     ]);
 
     const expirationTime = Math.floor(Date.now() / 1000) + 3600; // 1 Hour
@@ -350,7 +349,12 @@ export const meetingsRouter = createTRPCRouter({
 
       const [updatedMeeting] = await db
         .update(meetings)
-        .set(input)
+        .set({
+          ...input,
+          ...(input.agenda === undefined
+            ? {}
+            : { agenda: input.agenda?.trim() ? input.agenda : null }),
+        })
         .where(
           and(
             eq(meetings.id, input.id),
@@ -411,6 +415,9 @@ export const meetingsRouter = createTRPCRouter({
               name: sql<string>`${input.name}`.as("name"),
               userId: sql<string>`${ctx.auth.user.id}`.as("user_id"),
               agentId: agents.id,
+              agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as(
+                "agenda"
+              ),
             })
             .from(agents)
             .where(

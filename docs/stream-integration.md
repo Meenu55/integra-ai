@@ -130,6 +130,8 @@ The following are the event types with implemented dispatch branches:
 
 For `message.new`, the route requires a user ID, channel ID and message text, and expects the channel ID to be the completed meeting ID. It does not answer messages sent by the agent itself. Transcript retrieval is best-effort; Ask AI can still use the meeting summary and recent messages when transcript context is unavailable. The route returns `{ "status": "ok" }` for events with no matching branch after signature verification; that does not mean additional events are implemented.
 
+See the [Ask AI Post-Meeting Architecture](ask-ai-architecture.md) guide for the complete `message.new` lifecycle, transcript grounding limits, prompt construction, and prompt-injection defenses.
+
 ### Important signature configuration constraint
 
 The route verifies **every** event with the Video server client, including `message.new`; it does not select a verifier based on the event type or call `streamChat` to verify Chat signatures. Consequently, a Chat webhook signed with a different app secret will fail this route's signature check. Configure credentials/webhooks so the signature is compatible with `STREAM_VIDEO_SECRET_KEY`, or update the application to support separate verification before using distinct Video and Chat webhook secrets. The current handler also only requires the `x-api-key` header to be present; it does not compare its value explicitly.
