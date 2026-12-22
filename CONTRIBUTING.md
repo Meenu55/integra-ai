@@ -520,6 +520,8 @@ git switch -c feat/transcript-search-filter
 
 Work only on the issue you are addressing. If you discover a related problem, mention it in the issue or pull request rather than silently expanding the scope.
 
+Before claiming an issue or opening a PR, read the [GitHub Actions and Contributor Workflows guide](docs/ci-and-contributor-workflows.md) for the `/claim` process, issue-linking syntax, automatic labels and assignment checks, and CI behaviour.
+
 ## Commit and pull request guidelines
 
 ### Commits
