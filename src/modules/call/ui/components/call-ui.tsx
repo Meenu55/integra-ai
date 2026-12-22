@@ -32,10 +32,14 @@ export const CallUI = ({ meetingName, agentId, agentName }: Props) => {
 
     try {
       if (call.state.callingState !== CallingState.LEFT) {
-        try {
-          await call.endCall();
-        } catch (error) {
-          console.error("Failed to end Stream call:", error);
+        // Only the host ends the meeting for everyone. Anyone else just
+        // leaves, so the rest of the call keeps going.
+        if (call.isCreatedByMe) {
+          try {
+            await call.endCall();
+          } catch (error) {
+            console.error("Failed to end Stream call:", error);
+          }
         }
 
         if (call.state.callingState !== CallingState.LEFT) {
