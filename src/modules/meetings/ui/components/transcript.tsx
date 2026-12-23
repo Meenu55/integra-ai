@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, RefreshCw, SearchIcon } from "lucide-react";
+import { Loader2, RefreshCw, SearchIcon, XCircleIcon } from "lucide-react";
 import Highlighter from "react-highlight-words";
 import { useQuery } from "@tanstack/react-query";
 
@@ -125,6 +125,12 @@ export const Transcript = ({
   const activeSegment = activeSegmentIndex >= 0
     ? data?.[activeSegmentIndex]
     : undefined;
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 || selectedSpeakerId !== ALL_SPEAKERS;
+  const clearFilters = () => {
+    setSearchQuery("");
+    setSelectedSpeakerId(ALL_SPEAKERS);
+  };
   const activeSegmentMatchesFilters =
     Boolean(activeSegment) &&
     (!normalizedSearchQuery ||
@@ -190,6 +196,25 @@ export const Transcript = ({
                 ))}
               </SelectContent>
             </Select>
+
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {hasActiveFilters
+                ? `Showing ${filteredData.length} of ${data.length} segments`
+                : `${data.length} segments`}
+            </span>
+
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={clearFilters}
+                aria-label="Clear transcript filters"
+              >
+                <XCircleIcon className="size-4" aria-hidden="true" />
+                Clear filters
+              </Button>
+            )}
           </div>
 
           <Button
@@ -257,9 +282,21 @@ export const Transcript = ({
             !isError &&
             data?.length !== 0 &&
             filteredData.length === 0 && (
-              <p className="text-sm text-muted-foreground" role="status">
-                No transcript segments match the selected filters. Try another speaker or clear your search.
-              </p>
+              <div className="flex flex-col items-start gap-3">
+                <p className="text-sm text-muted-foreground" role="status">
+                  No transcript segments match the selected filters. Try another speaker or clear your search.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={clearFilters}
+                  aria-label="Clear transcript filters"
+                >
+                  <XCircleIcon className="size-4" aria-hidden="true" />
+                  Clear filters
+                </Button>
+              </div>
             )}
 
           {filteredData.map(({ item, index }) => {
