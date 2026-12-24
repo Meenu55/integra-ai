@@ -26,6 +26,9 @@ jobs:
           node-version: 20
           cache: npm
 
+      - name: Test issue automation
+        run: node --test .github/scripts/*.test.js
+
       # The README uses --legacy-peer-deps for React 19, so CI does the same.
       # (npm ci is not used because package-lock.json is currently out of sync
       # with package.json.)
