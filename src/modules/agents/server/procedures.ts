@@ -168,7 +168,7 @@ export const agentsRouter = createTRPCRouter({
       const meetingItems = await db
         .select({
           ...getTableColumns(meetings),
-          duration: sql<number>`coalesce(extract(epoch from (ended_at - started_at)), 0)`,
+          duration: sql<number | null>`extract(epoch from (ended_at - started_at))`,
         })
         .from(meetings)
         .where(meetingConditions)

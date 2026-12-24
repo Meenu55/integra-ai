@@ -24,7 +24,7 @@ import { DataTable } from "@/components/data-table";
 import { DataPagination } from "@/components/data-pagination";
 import { EmptyState } from "@/components/empty-state";
 import { Input } from "@/components/ui/input";
-import { formatDuration } from "@/lib/utils";
+import { formatDuration, formatMeetingDuration } from "@/lib/utils";
 
 import { UpdateAgentDialog } from "../components/update-agent-dialog";
 import { AgentIdViewHeader } from "../components/agent-id-view-header";
@@ -117,9 +117,7 @@ export const AgentIdView = ({ agentId }: Props) => {
         cell: ({ row }) => (
           <Badge variant="outline" className="flex w-fit items-center gap-x-2">
             <ClockFadingIcon className="size-4 text-blue-700" />
-            {row.original.duration != null
-              ? formatDuration(row.original.duration)
-              : "No duration"}
+            {formatMeetingDuration(row.original.duration)}
           </Badge>
         ),
       },

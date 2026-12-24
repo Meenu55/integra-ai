@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { agentGetOneSchema } from "../schemas";
+import { formatMeetingDuration } from "@/lib/utils";
 import { MeetingStatus } from "@/modules/meetings/types";
 
 test("agent meeting history query applies safe defaults", () => {
@@ -29,4 +30,19 @@ test("agent meeting history query accepts supported status filters", () => {
 test("agent meeting history query rejects invalid pagination", () => {
   assert.throws(() => agentGetOneSchema.parse({ id: "agent-1", page: 0 }));
   assert.throws(() => agentGetOneSchema.parse({ id: "agent-1", pageSize: 101 }));
+});
+
+test("agent meeting history formats unstarted and non-positive durations as No duration", () => {
+  assert.equal(formatMeetingDuration(null), "No duration");
+  assert.equal(formatMeetingDuration(undefined), "No duration");
+  assert.equal(formatMeetingDuration(0), "No duration");
+  assert.equal(formatMeetingDuration("0"), "No duration");
+  assert.equal(formatMeetingDuration(-15), "No duration");
+  assert.equal(formatMeetingDuration(Number.NaN), "No duration");
+});
+
+test("agent meeting history formats positive meeting durations", () => {
+  assert.equal(formatMeetingDuration(45), "45 seconds");
+  assert.equal(formatMeetingDuration("300"), "5 minutes");
+  assert.equal(formatMeetingDuration(3600), "1 hour");
 });
