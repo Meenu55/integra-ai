@@ -113,6 +113,7 @@ export const MeetingIdView = ({ meetingId }: Props) => {
           onEdit={() => setUpdateMeetingDialogOpen(true)}
           onRemove={handleRemoveMeeting}
         />
+        {!data.agent && !isCompleted && <p>Agent deleted</p>}
         <MeetingAgenda agenda={data.agenda} />
         {isCancelled && <CancelledState />}
         {isProcessing && <ProcessingState />}
@@ -120,6 +121,7 @@ export const MeetingIdView = ({ meetingId }: Props) => {
         {isActive && <ActiveState meetingId={meetingId}/>}
         {isUpcoming && (
           <UpcomingState
+            hasAgent={!!data.agent}
             meetingId={meetingId}
             onCancelMeeting={handleCancelMeeting}
             isCancelling={cancelMeeting.isPending}
