@@ -18,6 +18,35 @@ test("meeting updates omit immutable fields and unchanged agent", () => {
   assert.equal(meetingUpdateFields({ name: "New", agentId: "agent", agenda: "Topic" }, false, now).agenda, "Topic");
 });
 
+test("meeting updates persist scheduled instants and can clear them", () => {
+  const scheduledAt = "2026-10-31T23:45:00.000Z";
+
+  assert.deepEqual(
+    meetingUpdateFields(
+      { name: "New", agentId: "agent", scheduledAt },
+      false,
+      now
+    ),
+    { name: "New", scheduledAt: new Date(scheduledAt), updatedAt: now }
+  );
+  assert.deepEqual(
+    meetingUpdateFields(
+      { name: "New", agentId: "agent", scheduledAt: null },
+      false,
+      now
+    ),
+    { name: "New", scheduledAt: null, updatedAt: now }
+  );
+  assert.equal(
+    "scheduledAt" in meetingUpdateFields(
+      { name: "New", agentId: "agent" },
+      false,
+      now
+    ),
+    false
+  );
+});
+
 test("only upcoming meetings permit agent changes; metadata edits remain allowed", () => {
   for (const status of ["active", "processing", "completed", "cancelled"]) {
     assert.throws(() => assertAgentChangeAllowed(true, status), (error: unknown) => error instanceof TRPCError && error.code === "BAD_REQUEST");

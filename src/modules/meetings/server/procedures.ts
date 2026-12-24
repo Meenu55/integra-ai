@@ -3,6 +3,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -428,6 +429,9 @@ export const meetingsRouter = createTRPCRouter({
               agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as(
                 "agenda"
               ),
+              scheduledAt: sql<Date | null>`${input.scheduledAt ?? null}::timestamptz`.as(
+                "scheduled_at"
+              ),
             })
             .from(agents)
             .where(
@@ -556,7 +560,15 @@ export const meetingsRouter = createTRPCRouter({
         .from(meetings)
         .innerJoin(agents, eq(meetings.agentId, agents.id))
         .where(conditions)
-        .orderBy(desc(meetings.createdAt), desc(meetings.id))
+        .orderBy(
+          sql`case when ${meetings.status} = 'upcoming' then 0 else 1 end`,
+          sql`case when ${meetings.status} = 'upcoming' and ${meetings.scheduledAt} is null then 1 else 0 end`,
+          asc(
+            sql`case when ${meetings.status} = 'upcoming' then ${meetings.scheduledAt} end`
+          ),
+          desc(meetings.createdAt),
+          desc(meetings.id)
+        )
         .limit(pageSize)
         .offset((page - 1) * pageSize);
 
