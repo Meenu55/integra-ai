@@ -78,7 +78,9 @@ test("claim preserves unrelated labels", async () => {
   const update = github.calls.find(([name]) => name === "update")[1];
   assert.deepEqual(update.assignees, ["contributor"]);
   assert.deepEqual(update.labels, ["bug", "claimed"]);
-  assert.match(github.calls.find(([name]) => name === "comment")[1].body, /successfully claimed/i);
+  const successComment = github.calls.find(([name]) => name === "comment")[1].body;
+  assert.match(successComment, /successfully claimed/i);
+  assert.match(successComment, /chat\.whatsapp\.com\/J4DxsN4X80t4huivURaDij/);
 });
 
 test("concurrent claim attempts are serialized and preserve the first assignment", async () => {
@@ -178,6 +180,16 @@ test("welcome comment includes instructions once, including configured community
   assert.equal(duplicate.calls.some(([name]) => name === "comment"), false);
 });
 
+test("welcome comment uses the configured Integra.AI community invite by default", async () => {
+  const context = issueContext();
+  const github = fakeGitHub();
+  await welcomeNewIssue({ github, context });
+  assert.match(
+    github.calls.find(([name]) => name === "comment")[1].body,
+    /https:\/\/chat\.whatsapp\.com\/J4DxsN4X80t4huivURaDij\?s=cl&p=a&iam=2/,
+  );
+});
+
 test("extracts local and cross-repository closing references and deduplicates them", () => {
   assert.deepEqual(
     extractLinkedIssues("Closes #12; Fixes owner/repo#34; Resolves #12", "me", "project"),
@@ -212,7 +224,9 @@ test("closes and explains unclaimed or differently claimed linked issues", async
   });
   await verifyPullRequestClaim({ github, context: pullContext(), core: successfulCore });
   assert.equal(github.calls.some(([name]) => name === "close"), true);
-  assert.match(github.calls.find(([name]) => name === "comment")[1].body, /assigned to @other/);
+  const rejectionComment = github.calls.find(([name]) => name === "comment")[1].body;
+  assert.match(rejectionComment, /assigned to @other/);
+  assert.match(rejectionComment, /chat\.whatsapp\.com\/J4DxsN4X80t4huivURaDij/);
 });
 
 test("does not close a PR without a linked issue", async () => {

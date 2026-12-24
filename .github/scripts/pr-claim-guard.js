@@ -1,4 +1,5 @@
 const REJECTION_MARKER_PREFIX = "<!-- integra-pr-claim-guard:";
+const DEFAULT_COMMUNITY_INVITE_URL = "https://chat.whatsapp.com/J4DxsN4X80t4huivURaDij?s=cl&p=a&iam=2";
 
 function extractLinkedIssues(text, currentOwner, currentRepo) {
   const refs = new Map();
@@ -89,7 +90,7 @@ async function verifyPullRequestClaim({ github, context, core, communityInviteUr
     const alreadyCommented = await hasComment(github, owner, repo, prNumber, marker);
     await github.rest.pulls.update({ owner, repo, pull_number: prNumber, state: "closed" });
     if (!alreadyCommented) {
-      const community = communityInviteUrl || "[COMMUNITY_INVITE_URL]";
+      const community = communityInviteUrl || DEFAULT_COMMUNITY_INVITE_URL;
       await github.rest.issues.createComment({
         owner,
         repo,

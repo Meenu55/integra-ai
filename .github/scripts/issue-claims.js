@@ -1,5 +1,6 @@
 const WELCOME_MARKER = "<!-- integra-issue-welcome -->";
 const EVENT_MARKER_PREFIX = "<!-- integra-issue-command:";
+const DEFAULT_COMMUNITY_INVITE_URL = "https://chat.whatsapp.com/J4DxsN4X80t4huivURaDij?s=cl&p=a&iam=2";
 const CLAIM_LABEL = "claimed";
 const AVAILABLE_LABEL = "available";
 
@@ -156,7 +157,7 @@ async function handleIssueComment({ github, context, core }) {
         return;
       }
 
-      const community = process.env.COMMUNITY_INVITE_URL || "[COMMUNITY_INVITE_URL]";
+      const community = process.env.COMMUNITY_INVITE_URL || DEFAULT_COMMUNITY_INVITE_URL;
       await reply(
         github,
         owner,
@@ -244,7 +245,7 @@ async function welcomeNewIssue({ github, context, communityInviteUrl }) {
         labels: [AVAILABLE_LABEL],
       });
     }
-    const community = communityInviteUrl || "[COMMUNITY_INVITE_URL]";
+    const community = communityInviteUrl || DEFAULT_COMMUNITY_INVITE_URL;
     const body = `👋 **Want to contribute?**\n\nHow to claim this issue:\n\n1. Read the complete issue description.\n2. Read and follow the repository contribution guidelines.\n3. Join our official community: ${community}\n4. Comment \`/claim\` on this issue.\n5. Wait for the bot to assign the issue.\n\nOnly one contributor can claim an issue. Availability is checked when the claim is processed; please choose another issue if this one has already been claimed.`;
     await github.rest.issues.createComment({
       owner,
