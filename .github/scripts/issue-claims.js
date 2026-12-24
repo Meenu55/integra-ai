@@ -46,16 +46,25 @@ async function ensureLabel(github, owner, repo, name, color, description) {
   }
 }
 
-async function isStarred(github, owner, repo, username) {
-  const pages = github.paginate.iterator(github.rest.activity.listStargazersForRepo, {
-    owner,
-    repo,
-    per_page: 100,
-  });
-  for await (const { data } of pages) {
-    if (data.some((stargazer) => sameLogin(stargazer.login, username))) return true;
+async function isStarred(owner, repo, username, fetchImpl = globalThis.fetch) {
+  for (let page = 1; ; page += 1) {
+    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/stargazers?per_page=100&page=${page}`;
+    const response = await fetchImpl(url, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!response.ok) {
+      const error = new Error(`Could not list repository stargazers (HTTP ${response.status}).`);
+      error.status = response.status;
+      throw error;
+    }
+
+    const stargazers = await response.json();
+    if (!Array.isArray(stargazers)) {
+      throw new Error("GitHub returned an invalid stargazer list.");
+    }
+    if (stargazers.some((stargazer) => sameLogin(stargazer.login, username))) return true;
+    if (stargazers.length < 100) return false;
   }
-  return false;
 }
 
 async function reply(github, owner, repo, issue_number, body, marker) {
@@ -111,7 +120,7 @@ async function claimIssue({ github, owner, repo, issue_number, actor }) {
   return { kind: "success" };
 }
 
-async function handleIssueComment({ github, context, core }) {
+async function handleIssueComment({ github, context, core, fetchImpl = globalThis.fetch }) {
   const { comment, issue, repository } = context.payload;
   const command = commandFromBody(comment.body);
   if (!command || isBot(comment.user)) return;
@@ -154,7 +163,7 @@ async function handleIssueComment({ github, context, core }) {
 
       let starred;
       try {
-        starred = await isStarred(github, owner, repo, actor);
+        starred = await isStarred(owner, repo, actor, fetchImpl);
       } catch (error) {
         if (error.status !== 403) throw error;
         await reply(
