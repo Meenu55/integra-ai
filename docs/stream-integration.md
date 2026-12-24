@@ -143,8 +143,13 @@ timestamp is missing, it hashes the parsed payload instead.
 The `webhook_events` table stores only `event_id` (primary key) and `created_at`.
 An atomic insert with `ON CONFLICT DO NOTHING RETURNING` admits one handler.
 Concurrent and later duplicates receive HTTP 200 with `{"status":"duplicate"}`.
-Successful claims remain in the table. Exceptions and non-2xx responses delete
-the claim so a subsequent delivery can retry. Failed agent setup also restores
+The handler stores separate claims for Chat user upserts, Ask AI replies,
+summary dispatches and call termination. Each key uses the prefix `effect:`
+followed by a JSON array of the delivery ID and action name. A rejected action
+releases its own claim. Exceptions and non-2xx responses release the delivery
+claim while preserving successful actions. A retry may repeat preparation
+such as generating a reply, but skips an already successful send.
+Failed agent setup also restores
 the previous meeting state if that activation is still current.
 
 A process crash can leave a claim behind. Check downstream activity before

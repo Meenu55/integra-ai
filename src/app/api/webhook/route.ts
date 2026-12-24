@@ -15,7 +15,7 @@ import {
 
 import { db } from "@/db";
 import { agents, meetings, user, webhookEvents } from "@/db/schema";
-import { processWebhookOnce, webhookEventId } from "@/modules/meetings/server/webhook-events";
+import { processWebhookOnce, type RunEffect, webhookEventId } from "@/modules/meetings/server/webhook-events";
 import { streamVideo } from "@/lib/stream-video";
 import { inngest } from "@/inngest/client";
 import { generateAvatarUri } from "@/lib/avatar";
@@ -65,7 +65,7 @@ async function loadTranscriptContext(transcriptUrl: string | null) {
       const remaining = MAX_TRANSCRIPT_CONTEXT_CHARS - context.length;
       if (remaining <= 0) break;
       if (line.length > remaining) {
-        context += `${line.slice(0, Math.max(0, remaining - 1))}…`;
+        context += `${line.slice(0, Math.max(0, remaining - 1))}â€¦`;
         break;
       }
       context += line;
@@ -126,10 +126,10 @@ export async function POST(req: NextRequest) {
   }
 
   const id = webhookEventId(req.headers.get("x-webhook-id"), payload);
-  return processWebhookOnce(webhookStore, id, () => handleEvent(payload, id));
+  return processWebhookOnce(webhookStore, id, (runEffect) => handleEvent(payload, id, runEffect));
 }
 
-async function handleEvent(payload: unknown, eventId: string) {
+async function handleEvent(payload: unknown, eventId: string, runEffect: RunEffect) {
   const { type: eventType } = payload as { type: string };
 
   if (eventType === "call.session_started") {
@@ -231,7 +231,7 @@ async function handleEvent(payload: unknown, eventId: string) {
     });
 
     if (shouldEndCall) {
-      await call.end();
+      await runEffect("end-call", () => call.end());
     }
   } else if (eventType === "call.session_ended") {
     const event = payload as CallEndedEvent;
@@ -276,14 +276,16 @@ async function handleEvent(payload: unknown, eventId: string) {
       return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
     }
 
-    await inngest.send({
-      id: eventId,
-      name: "meetings/processing",
-      data: {
-        meetingId: updatedMeeting.id,
-        transcriptUrl,
-      },
-    });
+    await runEffect("summary", () =>
+      inngest.send({
+        id: eventId,
+        name: "meetings/processing",
+        data: {
+          meetingId: updatedMeeting.id,
+          transcriptUrl,
+        },
+      })
+    );
   } else if (eventType === "call.recording_ready") {
     const event = payload as CallRecordingReadyEvent;
     const meetingId = event.call_cid?.split(":")[1]?.trim();
@@ -408,20 +410,24 @@ async function handleEvent(payload: unknown, eventId: string) {
       });
 
       try {
-        await streamChat.upsertUser({
-          id: existingAgent.id,
-          name: existingAgent.name,
-          image: avatarUrl,
-        });
-
-        await channel.sendMessage({
-          text: GPTResponseText,
-          user: {
+        await runEffect("chat-user", () =>
+          streamChat.upsertUser({
             id: existingAgent.id,
             name: existingAgent.name,
             image: avatarUrl,
-          },
-        });
+          })
+        );
+
+        await runEffect("reply", () =>
+          channel.sendMessage({
+            text: GPTResponseText,
+            user: {
+              id: existingAgent.id,
+              name: existingAgent.name,
+              image: avatarUrl,
+            },
+          })
+        );
       } catch (error) {
         console.error("Failed to send Ask AI message via Stream Chat:", error);
         throw error;

@@ -20,18 +20,35 @@ interface WebhookStore {
   release(id: string): Promise<void>;
 }
 
+export type RunEffect = (
+  effect: "reply" | "summary" | "end-call" | "chat-user",
+  perform: () => Promise<unknown>
+) => Promise<void>;
+
 export async function processWebhookOnce(
   store: WebhookStore,
   id: string,
-  handle: () => Promise<Response>
+  handle: (runEffect: RunEffect) => Promise<Response>
 ) {
   if (!(await store.claim(id))) {
     return Response.json({ status: "duplicate" });
   }
 
+  // Keep completed effects independent of the retryable delivery claim.
+  const runEffect: RunEffect = async (effect, perform) => {
+    const key = "effect:" + JSON.stringify([id, effect]);
+    if (!(await store.claim(key))) return;
+    try {
+      await perform();
+    } catch (error) {
+      await store.release(key);
+      throw error;
+    }
+  };
+
   let succeeded = false;
   try {
-    const response = await handle();
+    const response = await handle(runEffect);
     succeeded = response.ok;
     return response;
   } finally {

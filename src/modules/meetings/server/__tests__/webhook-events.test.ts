@@ -61,3 +61,41 @@ test("exceptions and error responses release the claim until success", async () 
   const retry = await processWebhookOnce(store, "a", async () => Response.json({ status: "ok" }));
   assert.deepEqual(await retry.json(), { status: "ok" });
 });
+
+for (const effect of ["reply", "summary"] as const) {
+  test(effect + " survives a later database failure and concurrent retries", async () => {
+    const store = memoryStore();
+    let sends = 0;
+    let writes = 0;
+    const deliver = () => processWebhookOnce(store, "delivery", async (runEffect) => {
+      await runEffect(effect, async () => { sends++; });
+      if (++writes === 1) throw new Error("database write failed");
+      return Response.json({ status: "ok" });
+    });
+
+    await assert.rejects(deliver(), /database write failed/);
+    assert.equal(sends, 1);
+    await Promise.all([deliver(), deliver()]);
+    assert.equal(writes, 2);
+    assert.equal(sends, 1);
+    assert.deepEqual(await (await deliver()).json(), { status: "duplicate" });
+  });
+}
+
+test("retry only the failed action after an earlier action succeeds", async () => {
+  const store = memoryStore();
+  let upserts = 0;
+  let attempts = 0;
+  const deliver = () => processWebhookOnce(store, "chat", async (runEffect) => {
+    await runEffect("chat-user", async () => { upserts++; });
+    await runEffect("reply", async () => {
+      if (++attempts === 1) throw new Error("send failed");
+    });
+    return Response.json({ status: "ok" });
+  });
+
+  await assert.rejects(deliver(), /send failed/);
+  assert.equal((await deliver()).status, 200);
+  assert.equal(upserts, 1);
+  assert.equal(attempts, 2);
+});
