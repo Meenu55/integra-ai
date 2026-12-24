@@ -132,14 +132,24 @@ export async function POST(req: NextRequest) {
     if (!existingMeeting) {
       return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
     }
+    if (!existingMeeting.agentId) {
+      return NextResponse.json({ skipped: true });
+    }
 
-    await db
+    const [activated] = await db
       .update(meetings)
       .set({
         status: "active",
         startedAt: new Date(),
       })
-      .where(eq(meetings.id, existingMeeting.id));
+      .where(and(
+        eq(meetings.id, existingMeeting.id),
+        eq(meetings.agentId, existingMeeting.agentId),
+        eq(meetings.status, existingMeeting.status)
+      ))
+      .returning({ id: meetings.id });
+
+    if (!activated) return NextResponse.json({ skipped: true });
 
     const [existingAgent] = await db
       .select()
@@ -292,6 +302,9 @@ export async function POST(req: NextRequest) {
 
     if (!existingMeeting) {
       return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+    }
+    if (!existingMeeting.agentId) {
+      return NextResponse.json({ skipped: true });
     }
 
     const [existingAgent] = await db

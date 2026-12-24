@@ -89,8 +89,7 @@ export const meetings = pgTable("meetings", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   agentId: text("agent_id")
-    .notNull()
-    .references(() => agents.id, { onDelete: "cascade" }),
+    .references(() => agents.id, { onDelete: "set null" }),
   status: meetingStatus("status").notNull().default("upcoming"),
   startedAt: timestamp("started_at"),
   endedAt: timestamp("ended_at"),

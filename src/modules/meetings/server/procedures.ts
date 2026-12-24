@@ -484,7 +484,7 @@ export const meetingsRouter = createTRPCRouter({
           ),
         })
         .from(meetings)
-        .innerJoin(agents, eq(meetings.agentId, agents.id))
+        .leftJoin(agents, eq(meetings.agentId, agents.id))
         .where(
           and(eq(meetings.id, input.id), eq(meetings.userId, ctx.auth.user.id))
         );
@@ -544,7 +544,7 @@ export const meetingsRouter = createTRPCRouter({
           ),
         })
         .from(meetings)
-        .innerJoin(agents, eq(meetings.agentId, agents.id))
+        .leftJoin(agents, eq(meetings.agentId, agents.id))
         .where(conditions)
         .orderBy(desc(meetings.createdAt), desc(meetings.id))
         .limit(pageSize)
@@ -553,7 +553,6 @@ export const meetingsRouter = createTRPCRouter({
       const [total] = await db
         .select({ count: count() })
         .from(meetings)
-        .innerJoin(agents, eq(meetings.agentId, agents.id))
         .where(conditions);
 
       const totalPages = Math.ceil(total.count / pageSize);
