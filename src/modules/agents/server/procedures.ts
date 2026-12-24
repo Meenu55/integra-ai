@@ -1,3 +1,4 @@
+import { agentUpdateFields } from "@/lib/update-fields";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
@@ -32,7 +33,7 @@ export const agentsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const [updatedAgent] = await db
         .update(agents)
-        .set(input)
+        .set(agentUpdateFields(input))
         .where(
           and(eq(agents.id, input.id), eq(agents.userId, ctx.auth.user.id))
         )
