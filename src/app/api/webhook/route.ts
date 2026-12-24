@@ -14,7 +14,8 @@ import {
 } from "@stream-io/node-sdk";
 
 import { db } from "@/db";
-import { agents, meetings, user } from "@/db/schema";
+import { agents, meetings, user, webhookEvents } from "@/db/schema";
+import { processWebhookOnce, webhookEventId } from "@/modules/meetings/server/webhook-events";
 import { streamVideo } from "@/lib/stream-video";
 import { inngest } from "@/inngest/client";
 import { generateAvatarUri } from "@/lib/avatar";
@@ -81,6 +82,19 @@ function verifySignatureWithSDK(body: string, signature: string): boolean {
   return streamVideo.verifyWebhook(body, signature);
 }
 
+const webhookStore = {
+  async claim(eventId: string) {
+    const rows = await db.insert(webhookEvents)
+      .values({ eventId })
+      .onConflictDoNothing()
+      .returning({ eventId: webhookEvents.eventId });
+    return rows.length === 1;
+  },
+  async release(eventId: string) {
+    await db.delete(webhookEvents).where(eq(webhookEvents.eventId, eventId));
+  },
+};
+
 export async function POST(req: NextRequest) {
   const signature = req.headers.get("x-signature");
 
@@ -106,7 +120,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const eventType = (payload as Record<string, unknown>)?.type;
+  if (!payload || typeof payload !== "object" || !("type" in payload) ||
+      typeof payload.type !== "string") {
+    return NextResponse.json({ error: "Missing event type" }, { status: 400 });
+  }
+
+  const id = webhookEventId(req.headers.get("x-webhook-id"), payload);
+  return processWebhookOnce(webhookStore, id, () => handleEvent(payload, id));
+}
+
+async function handleEvent(payload: unknown, eventId: string) {
+  const { type: eventType } = payload as { type: string };
 
   if (eventType === "call.session_started") {
     const event = payload as CallSessionStartedEvent;
@@ -133,14 +157,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
     }
 
-    await db
-      .update(meetings)
-      .set({
-        status: "active",
-        startedAt: new Date(),
-      })
-      .where(eq(meetings.id, existingMeeting.id));
-
+    const startedAt = new Date();
     const [existingAgent] = await db
       .select()
       .from(agents)
@@ -150,21 +167,43 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Agent not found" }, { status: 404 });
     }
 
-    const call = streamVideo.video.call("default", meetingId);
-    const realtimeClient = await streamVideo.video.connectOpenAi({
-      call,
-      openAiApiKey: process.env.OPENAI_API_KEY!,
-      agentUserId: existingAgent.id,
-    });
+    const [activated] = await db.update(meetings)
+      .set({ status: "active", startedAt })
+      .where(and(
+        eq(meetings.id, existingMeeting.id),
+        eq(meetings.status, existingMeeting.status)
+      ))
+      .returning({ id: meetings.id });
 
-    realtimeClient.updateSession({
-      instructions: buildMeetingAgentInstructions(
-        existingAgent.instructions,
-        existingMeeting.name,
-        existingMeeting.agenda
-      ),
-      voice: existingAgent.voice || "alloy",
-    });
+    if (!activated) return NextResponse.json({ status: "ok" });
+
+    try {
+      const call = streamVideo.video.call("default", meetingId);
+      const realtimeClient = await streamVideo.video.connectOpenAi({
+        call,
+        openAiApiKey: process.env.OPENAI_API_KEY!,
+        agentUserId: existingAgent.id,
+      });
+
+      await realtimeClient.updateSession({
+        instructions: buildMeetingAgentInstructions(
+          existingAgent.instructions,
+          existingMeeting.name,
+          existingMeeting.agenda
+        ),
+        voice: existingAgent.voice || "alloy",
+      });
+    } catch (error) {
+      // Restore eligibility for a retry unless the meeting has already moved on.
+      await db.update(meetings)
+        .set({ status: existingMeeting.status, startedAt: existingMeeting.startedAt })
+        .where(and(
+          eq(meetings.id, existingMeeting.id),
+          eq(meetings.status, "active"),
+          eq(meetings.startedAt, startedAt)
+        ));
+      throw error;
+    }
   } else if (eventType === "call.session_participant_left") {
     const event = payload as CallSessionParticipantLeftEvent;
     const meetingId = event.call_cid.split(":")[1];
@@ -238,6 +277,7 @@ export async function POST(req: NextRequest) {
     }
 
     await inngest.send({
+      id: eventId,
       name: "meetings/processing",
       data: {
         meetingId: updatedMeeting.id,
@@ -358,7 +398,7 @@ export async function POST(req: NextRequest) {
       if (!GPTResponseText) {
         return NextResponse.json(
           { error: "No response from OpenAI" },
-          { status: 400 }
+          { status: 502 }
         );
       }
 
