@@ -54,9 +54,9 @@ If an issue is already assigned, actively being worked on, or has an open pull r
 1. Browse the [open issues](https://github.com/srnsksyp/integra-ai/issues).
 2. Look for issues that match your skills and available time.
 3. Read the full description, acceptance criteria, and discussion.
-4. Star the [Integra.AI repository](https://github.com/srnsksyp/integra-ai).
+4. Read and follow the repository contribution guidelines.
 5. Join the official community using the invitation posted on the issue.
-6. Comment `/claim` and wait for the bot to verify your star and assign the issue.
+6. Comment `/claim` and wait for the bot to assign the issue.
 7. Begin work only after the issue is assigned to you. Only one contributor can claim each issue.
 
 Use `/claim-status` on an issue to see its current assignee. If you need to release an issue assigned to you, comment `/unclaim`.
@@ -671,7 +671,7 @@ Integra.AI is built and maintained by volunteers. We value quality over quantity
 ### Issues
 
 - Search existing issues first, and describe a real problem with steps to reproduce it.
-- Claim one issue at a time and wait for assignment before starting. Maintainers assign in the order people asked.
+- Claim one issue at a time with `/claim` and wait for automatic assignment before starting.
 - Maintainers may close issues that are duplicates, have no real problem behind them, or were opened to farm points.
 
 ### Pull request checklist
