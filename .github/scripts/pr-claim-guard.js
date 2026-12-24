@@ -94,7 +94,7 @@ async function verifyPullRequestClaim({ github, context, core, communityInviteUr
         owner,
         repo,
         issue_number: prNumber,
-        body: `❌ **PR cannot be accepted because the issue has not been claimed by you.**\n\n${problemDescription}\n\nOur contribution process requires contributors to claim an issue before submitting a PR.\n\nPlease follow these steps:\n\n1. Find an available issue.\n2. Star our repository: https://github.com/srnsksyp/integra-ai\n3. Join our official community: ${community}\n4. Comment \`/claim\` on the issue.\n5. Wait for successful assignment.\n6. Submit your PR after claiming the issue.\n\nThank you for respecting our contribution guidelines!\n\nLinked issues checked: ${refSummary}\n\n${marker}`,
+        body: `❌ **PR cannot be accepted because the issue has not been claimed by you.**\n\n${problemDescription}\n\nOur contribution process requires contributors to claim an issue before submitting a PR.\n\nPlease follow these steps:\n\n1. Find an available issue.\n2. Read and follow the repository contribution guidelines.\n3. Join our official community: ${community}\n4. Comment \`/claim\` on the issue.\n5. Wait for successful assignment.\n6. Submit your PR after claiming the issue.\n\nThank you for respecting our contribution guidelines!\n\nLinked issues checked: ${refSummary}\n\n${marker}`,
       });
     }
   } catch (error) {

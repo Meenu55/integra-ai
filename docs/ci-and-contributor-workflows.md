@@ -148,7 +148,7 @@ The build job is deliberately temporary in this state. The workflow says to remo
 
 | Symptom | What to check |
 | --- | --- |
-| `/claim` gets no response | Confirm the comment contains only `/claim`, the issue is open and unassigned, the account is not a bot, and you have fewer than 5 open assigned issues. If the bot says it could not verify your star, ensure you starred the repository and retry; if you already starred it, ask a maintainer for help because GitHub may restrict the workflow's access to stargazer data. |
+| `/claim` gets no response | Confirm the comment contains only `/claim`, the issue is open and unassigned, and the account is not a bot. Check the Issue Claim workflow run for GitHub API errors. |
 | PR is closed as unassigned | Confirm you were assigned to the linked issue before opening the PR and that the PR body contains a supported issue reference. |
 | Issue labels are not copied | Check the first issue reference in the PR description and confirm that issue has the expected labels. |
 | `wocs` is missing | Wait for the labeler; if it remains missing, ask a maintainer to inspect the PR Labeler run and add the required label. |

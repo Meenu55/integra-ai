@@ -18,12 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Use the trusted base commit; never check out or execute PR code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v8
         if: >-
           github.event.action != 'edited' ||
           github.event.changes.title != null ||

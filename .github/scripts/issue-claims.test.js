@@ -5,7 +5,6 @@ const path = require("node:path");
 const {
   commandFromBody,
   handleIssueComment,
-  isStarred,
   welcomeNewIssue,
 } = require("./issue-claims.js");
 const { extractLinkedIssues, verifyPullRequestClaim } = require("./pr-claim-guard.js");
@@ -38,32 +37,9 @@ function fakeGitHub({ issue = {}, comments = [] } = {}) {
         calls.push(["listComments", args]);
         return comments;
       },
-      {
-        iterator: (method, args) => ({
-          async *[Symbol.asyncIterator]() {
-            for (let page = 1; page <= stargazerPages.length; page += 1) {
-              yield await method({ ...args, page });
-            }
-          },
-        }),
-      },
     ),
   };
   return github;
-}
-
-function fakeStargazerFetch(pages = [], status = 200) {
-  const calls = [];
-  const fetchImpl = async (url) => {
-    calls.push(url);
-    if (status !== 200) {
-      return { ok: false, status, json: async () => ({}) };
-    }
-    const page = Number(new URL(url).searchParams.get("page"));
-    return { ok: true, status, json: async () => pages[page - 1] || [] };
-  };
-  fetchImpl.calls = calls;
-  return fetchImpl;
 }
 
 function issueContext({ command = "/claim", actor = "contributor", userType = "User", number = 7 } = {}) {
@@ -83,77 +59,44 @@ test("parses only exact issue commands", () => {
   assert.equal(commandFromBody("/claim please"), null);
 });
 
-test("checks stargazers across paginated API responses", async () => {
-  const firstPage = Array.from({ length: 100 }, (_, index) => ({ login: `user${index}` }));
-  const pages = [firstPage, [{ login: "Contributor" }]];
-  assert.equal(
-    await isStarred("srnsksyp", "integra-ai", "contributor", fakeStargazerFetch(pages)),
-    true,
-  );
-});
-
-test("rejects users who have not starred and does not assign", async () => {
-  const github = fakeGitHub({ issue: { state: "open", assignees: [], labels: [] } });
-  await handleIssueComment({
-    github,
-    context: issueContext(),
-    core: successfulCore,
-    fetchImpl: fakeStargazerFetch([[]]),
-  });
-  assert.equal(github.calls.some(([name]) => name === "update"), false);
-  assert.match(github.calls.find(([name]) => name === "comment")[1].body, /must star/);
-});
-
-test("replies with star verification guidance when GitHub denies stargazer access", async () => {
+test("claims an available issue using only issue API methods", async () => {
   const github = fakeGitHub({
-    issue: { state: "open", assignees: [], labels: [] },
+    issue: { state: "open", assignees: [], labels: [{ name: "available" }] },
   });
-  await handleIssueComment({
-    github,
-    context: issueContext(),
-    core: successfulCore,
-    fetchImpl: fakeStargazerFetch([], 403),
-  });
-  assert.equal(github.calls.some(([name]) => name === "update"), false);
-  assert.match(
-    github.calls.find(([name]) => name === "comment")[1].body,
-    /did not allow the workflow to verify repository stars/,
-  );
-  assert.equal(github.calls.some(([name]) => name === "comment"), true);
+  await handleIssueComment({ github, context: issueContext(), core: successfulCore });
+  const update = github.calls.find(([name]) => name === "update")[1];
+  assert.deepEqual(update.assignees, ["contributor"]);
+  assert.deepEqual(update.labels, ["claimed"]);
+  assert.equal(Object.hasOwn(github.rest, "activity"), false);
 });
 
-test("a starred contributor claims an available issue and preserves unrelated labels", async () => {
+test("claim preserves unrelated labels", async () => {
   const github = fakeGitHub({
     issue: { state: "open", assignees: [], labels: [{ name: "bug" }, { name: "available" }] },
   });
-  await handleIssueComment({
-    github,
-    context: issueContext(),
-    core: successfulCore,
-    fetchImpl: fakeStargazerFetch([[{ login: "contributor" }]]),
-  });
+  await handleIssueComment({ github, context: issueContext(), core: successfulCore });
   const update = github.calls.find(([name]) => name === "update")[1];
   assert.deepEqual(update.assignees, ["contributor"]);
   assert.deepEqual(update.labels, ["bug", "claimed"]);
   assert.match(github.calls.find(([name]) => name === "comment")[1].body, /successfully claimed/i);
 });
 
-test("a second serialized claimant cannot replace the first assignee", async () => {
+test("concurrent claim attempts are serialized and preserve the first assignment", async () => {
   const github = fakeGitHub({
     issue: { state: "open", assignees: [], labels: [] },
   });
-  await handleIssueComment({
-    github,
-    context: issueContext(),
-    core: successfulCore,
-    fetchImpl: fakeStargazerFetch([[{ login: "contributor" }, { login: "other" }]]),
-  });
-  await handleIssueComment({
-    github,
-    context: issueContext({ actor: "other", number: 7 }),
-    core: successfulCore,
-    fetchImpl: fakeStargazerFetch([[{ login: "contributor" }, { login: "other" }]]),
-  });
+  let queue = Promise.resolve();
+  await Promise.all(
+    ["contributor", "other"].map((actor) => {
+      const run = queue.then(() => handleIssueComment({
+        github,
+        context: issueContext({ actor }),
+        core: successfulCore,
+      }));
+      queue = run.catch(() => {});
+      return run;
+    }),
+  );
   assert.equal(github.calls.filter(([name]) => name === "update").length, 1);
   assert.deepEqual(github.calls.find(([name]) => name === "update")[1].assignees, ["contributor"]);
   assert.match(github.calls.filter(([name]) => name === "comment")[1][1].body, /already been claimed/);
@@ -223,10 +166,12 @@ test("welcome comment includes instructions once, including configured community
   const context = issueContext();
   const github = fakeGitHub();
   await welcomeNewIssue({ github, context, communityInviteUrl: "https://community.example/invite" });
+  const welcome = github.calls.find(([name]) => name === "comment")[1].body;
   assert.match(
-    github.calls.find(([name]) => name === "comment")[1].body,
+    welcome,
     /https:\/\/community\.example\/invite/,
   );
+  assert.match(welcome, /contribution guidelines/i);
 
   const duplicate = fakeGitHub({ comments: [{ body: "<!-- integra-issue-welcome -->" }] });
   await welcomeNewIssue({ github: duplicate, context, communityInviteUrl: "" });

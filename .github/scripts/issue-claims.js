@@ -1,4 +1,3 @@
-const STAR_PAGE = "https://github.com/srnsksyp/integra-ai";
 const WELCOME_MARKER = "<!-- integra-issue-welcome -->";
 const EVENT_MARKER_PREFIX = "<!-- integra-issue-command:";
 const CLAIM_LABEL = "claimed";
@@ -43,27 +42,6 @@ async function ensureLabel(github, owner, repo, name, color, description) {
       if (createError.status !== 422) throw createError;
       await github.rest.issues.getLabel({ owner, repo, name });
     }
-  }
-}
-
-async function isStarred(owner, repo, username, fetchImpl = globalThis.fetch) {
-  for (let page = 1; ; page += 1) {
-    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/stargazers?per_page=100&page=${page}`;
-    const response = await fetchImpl(url, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    if (!response.ok) {
-      const error = new Error(`Could not list repository stargazers (HTTP ${response.status}).`);
-      error.status = response.status;
-      throw error;
-    }
-
-    const stargazers = await response.json();
-    if (!Array.isArray(stargazers)) {
-      throw new Error("GitHub returned an invalid stargazer list.");
-    }
-    if (stargazers.some((stargazer) => sameLogin(stargazer.login, username))) return true;
-    if (stargazers.length < 100) return false;
   }
 }
 
@@ -120,7 +98,7 @@ async function claimIssue({ github, owner, repo, issue_number, actor }) {
   return { kind: "success" };
 }
 
-async function handleIssueComment({ github, context, core, fetchImpl = globalThis.fetch }) {
+async function handleIssueComment({ github, context, core }) {
   const { comment, issue, repository } = context.payload;
   const command = commandFromBody(comment.body);
   if (!command || isBot(comment.user)) return;
@@ -158,34 +136,6 @@ async function handleIssueComment({ github, context, core, fetchImpl = globalThi
     if (command === "/claim") {
       if (current.state !== "open") {
         await reply(github, owner, repo, issue_number, "❌ This issue is closed and cannot be claimed.", marker);
-        return;
-      }
-
-      let starred;
-      try {
-        starred = await isStarred(owner, repo, actor, fetchImpl);
-      } catch (error) {
-        if (error.status !== 403) throw error;
-        await reply(
-          github,
-          owner,
-          repo,
-          issue_number,
-          `❌ @${actor}, GitHub did not allow the workflow to verify repository stars. Please make sure you have starred [${owner}/${repo}](${STAR_PAGE}) and comment \`/claim\` again. If you have already starred it, ask a maintainer for help.`,
-          marker,
-        );
-        return;
-      }
-
-      if (!starred) {
-        await reply(
-          github,
-          owner,
-          repo,
-          issue_number,
-          `❌ @${actor}, you must star [${owner}/${repo}](${STAR_PAGE}) before claiming an issue. Star the repository, then comment \`/claim\` again.`,
-          marker,
-        );
         return;
       }
 
@@ -295,7 +245,7 @@ async function welcomeNewIssue({ github, context, communityInviteUrl }) {
       });
     }
     const community = communityInviteUrl || "[COMMUNITY_INVITE_URL]";
-    const body = `👋 **Want to contribute?**\n\nHow to claim this issue:\n\n1. Read the complete issue description.\n2. Star the repository: [${owner}/${repo}](${STAR_PAGE}).\n3. Join our official community: ${community}\n4. Comment \`/claim\` on this issue.\n5. Wait for the bot to verify your star and assign the issue.\n\nOnly one contributor can claim an issue. Availability is checked when the claim is processed; please choose another issue if this one has already been claimed.`;
+    const body = `👋 **Want to contribute?**\n\nHow to claim this issue:\n\n1. Read the complete issue description.\n2. Read and follow the repository contribution guidelines.\n3. Join our official community: ${community}\n4. Comment \`/claim\` on this issue.\n5. Wait for the bot to assign the issue.\n\nOnly one contributor can claim an issue. Availability is checked when the claim is processed; please choose another issue if this one has already been claimed.`;
     await github.rest.issues.createComment({
       owner,
       repo,
@@ -310,6 +260,5 @@ async function welcomeNewIssue({ github, context, communityInviteUrl }) {
 module.exports = {
   commandFromBody,
   handleIssueComment,
-  isStarred,
   welcomeNewIssue,
 };
