@@ -152,7 +152,23 @@ async function handleIssueComment({ github, context, core }) {
         return;
       }
 
-      if (!(await isStarred(github, owner, repo, actor))) {
+      let starred;
+      try {
+        starred = await isStarred(github, owner, repo, actor);
+      } catch (error) {
+        if (error.status !== 403) throw error;
+        await reply(
+          github,
+          owner,
+          repo,
+          issue_number,
+          `❌ @${actor}, GitHub did not allow the workflow to verify repository stars. Please make sure you have starred [${owner}/${repo}](${STAR_PAGE}) and comment \`/claim\` again. If you have already starred it, ask a maintainer for help.`,
+          marker,
+        );
+        return;
+      }
+
+      if (!starred) {
         await reply(
           github,
           owner,
