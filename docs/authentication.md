@@ -79,6 +79,66 @@ The actual views provide success and error callbacks and navigate to `/` after a
 
 `useSession()` is a client-side view of the session. It does not replace server-side validation: protected server procedures validate the request again.
 
+## Account Settings & Session Management
+
+The authenticated account settings page is available at `/settings`. It lets users update their display name and avatar URL, change their password, and review or revoke active sessions. Email is shown as read-only. The implementation is in [`src/app/(dashboard)/settings/page.tsx`](../src/app/%28dashboard%29/settings/page.tsx) and [`src/modules/settings/ui/views/settings-view.tsx`](../src/modules/settings/ui/views/settings-view.tsx).
+
+### Server-side loading and authentication
+
+The `/settings` route is a Next.js Server Component. It reads the request headers with `headers()` and calls `auth.api.getSession({ headers })`. If there is no session, it redirects to `/sign-in`; the settings UI is not rendered.
+
+For an authenticated request, the page calls `auth.api.listSessions({ headers })` to obtain the user's sessions on the server. If the result is an array, it becomes the initial session list; if the call throws or does not return an array, the page passes an empty list. The page passes the authenticated `session.user`, the current session's token, and this initial list to the client-side `SettingsView` as `user`, `currentSessionToken`, and `initialSessions`.
+
+This keeps the initial authentication check and session lookup on the server. Profile, password, and session-management actions run in the client component through `authClient`; Better Auth handles those requests.
+
+### Profile management
+
+The profile form lets the user edit their **display name** and optional **avatar URL**. Email is displayed but disabled, so it cannot be changed from this screen. The name is trimmed and must not be empty. The avatar value is trimmed and sent only when nonempty; the UI does not perform URL-format validation.
+
+On submit, `SettingsView` calls:
+
+```ts
+await authClient.updateUser({
+  name: trimmedName,
+  image: image.trim() || undefined,
+});
+```
+
+An error returned by Better Auth is shown in a toast using its message when available. Thrown errors also produce an error toast. On success, the UI shows a confirmation and calls `router.refresh()` so the server-rendered route data can be requested again.
+
+### Password management
+
+The password form requires the current password, a new password of at least 8 characters, and a confirmation that exactly matches the new password. These checks are performed in the client before the request. The form calls `authClient.changePassword` with the current and new passwords and the selected session-revocation option:
+
+```ts
+await authClient.changePassword({
+  currentPassword,
+  newPassword,
+  revokeOtherSessions: revokeOtherOnPasswordChange,
+});
+```
+
+The checkbox is enabled by default. When selected, `revokeOtherSessions: true` asks Better Auth to revoke sessions other than the session making the request. On success, the form clears the password fields. If the option was selected, the UI also reloads the session list; if it was not selected, it does not revoke other sessions or refresh that list. Better Auth errors and thrown errors are surfaced with error toasts.
+
+### Session management
+
+The active-session list is initially provided by the server-side `auth.api.listSessions` call. The client can refresh it with `authClient.listSessions()` after a password change that revokes other sessions.
+
+For each session, the UI displays the user-agent string (or “Unknown device”), IP address (or “Unavailable”), and creation date. It marks the session matching `currentSessionToken` as **Current session**. Although the session records include an expiry value, the UI does not display it.
+
+- **Revoke one session:** For a non-current session, the UI calls `authClient.revokeSession({ token })`. On success it removes that token from the displayed list. The current session has no individual revoke button.
+- **Revoke other sessions:** When at least one other session is listed, the UI offers **Revoke All Others** and calls `authClient.revokeOtherSessions()`. On success it filters the local list to retain only the session whose token matches `currentSessionToken`.
+
+These actions have different scopes: single-session revocation targets the selected token, while bulk revocation targets the other sessions and preserves the session making the request. The password form's `revokeOtherSessions` option uses the same “other sessions” behavior as the bulk action.
+
+`currentSessionToken` is passed from the authenticated server session and is used by the client UI to identify the current session, suppress its individual revoke button, count other sessions, and retain it when updating the list after bulk revocation. It is a UI distinction; Better Auth performs the actual revocation.
+
+If the initial server-side session listing fails, the page silently starts with an empty list. The client-side refresh only replaces the list when `authClient.listSessions()` returns an array; the current implementation does not show a separate refresh error.
+
+### Settings navigation
+
+[`DashboardUserButton`](../src/modules/dashboard/ui/components/dashboard-user-button.tsx) reads the current user with `authClient.useSession()` and renders no menu while that request is pending or when no user is available. On desktop it uses a dropdown menu; choosing **Settings** calls `router.push("/settings")`. On mobile it uses a drawer with a **Settings** button that also calls `router.push("/settings")`. The destination is the same; the navigation control differs by viewport.
+
 ## API route integration
 
 [`src/app/api/[...all]/route.ts`](../src/app/api/[...all]/route.ts) exports the `GET` and `POST` handlers returned by:
@@ -252,5 +312,7 @@ Sign out and sign in again. Inspect the session record's `expiresAt` only in a s
 - [`src/modules/auth/ui/views/sign-in-view.tsx`](../src/modules/auth/ui/views/sign-in-view.tsx)
 - [`src/modules/auth/ui/views/sign-up-view.tsx`](../src/modules/auth/ui/views/sign-up-view.tsx)
 - [`src/modules/dashboard/ui/components/dashboard-user-button.tsx`](../src/modules/dashboard/ui/components/dashboard-user-button.tsx)
+- [`src/app/(dashboard)/settings/page.tsx`](../src/app/%28dashboard%29/settings/page.tsx)
+- [`src/modules/settings/ui/views/settings-view.tsx`](../src/modules/settings/ui/views/settings-view.tsx)
 - [`env.example`](../env.example)
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md)
