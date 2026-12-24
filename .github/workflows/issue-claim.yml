@@ -4,20 +4,34 @@ on:
   issue_comment:
     types: [created]
 
-# Serialize every issue command repository-wide. GitHub keeps at most one
-# pending run; the drain function reprocesses persistent comment records so
-# replaced pending runs cannot hide earlier valid commands.
-concurrency:
-  group: issue-claim-repository
-  cancel-in-progress: false
-
 permissions:
   contents: read
   issues: write
 
 jobs:
+  detect-command:
+    runs-on: ubuntu-latest
+    outputs:
+      is_command: ${{ steps.filter.outputs.is_command }}
+    steps:
+      - id: filter
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const body = String(context.payload.comment.body || "").trim().toLowerCase();
+            const user = context.payload.comment.user || {};
+            const isBot = user.type === "Bot" || String(user.login || "").endsWith("[bot]");
+            const isCommand = ["/claim", "/unclaim", "/claim-status"].includes(body);
+            core.setOutput("is_command", String(isCommand && !isBot));
+
   command:
-    if: github.event.issue.pull_request == null
+    needs: detect-command
+    if: needs.detect-command.outputs.is_command == 'true' && github.event.issue.pull_request == null
+    # Keep serialization on the work that drains commands. Non-command and
+    # bot comments must not replace a pending command run.
+    concurrency:
+      group: issue-claim-repository
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

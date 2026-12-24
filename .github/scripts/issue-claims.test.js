@@ -181,8 +181,12 @@ test("concurrent claim attempts on the same issue preserve the first assignment"
   assert.deepEqual(github.calls.find(([name]) => name === "update")[1].assignees, ["contributor"]);
 });
 
-test("issue claim workflow serializes all repository claim runs", () => {
+test("issue claim workflow only serializes human command comments", () => {
   const workflow = fs.readFileSync(path.join(__dirname, "../workflows/issue-claim.yml"), "utf8");
+  assert.match(workflow, /const body = String\(context\.payload\.comment\.body \|\| ""\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(workflow, /const isBot = user\.type === "Bot" \|\| String\(user\.login \|\| ""\)\.endsWith\("\[bot\]"\)/);
+  assert.match(workflow, /needs: detect-command/);
+  assert.match(workflow, /if: needs\.detect-command\.outputs\.is_command == 'true' && github\.event\.issue\.pull_request == null/);
   assert.match(workflow, /group:\s*issue-claim-repository/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
 });
