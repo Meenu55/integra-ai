@@ -88,6 +88,25 @@ test("rejects users who have not starred and does not assign", async () => {
   assert.match(github.calls.find(([name]) => name === "comment")[1].body, /must star/);
 });
 
+test("replies with star verification guidance when GitHub denies stargazer access", async () => {
+  const github = fakeGitHub({
+    issue: { state: "open", assignees: [], labels: [] },
+    stargazerPages: [[]],
+  });
+  github.rest.activity.listStargazersForRepo = async () => {
+    const error = new Error("Resource not accessible by integration");
+    error.status = 403;
+    throw error;
+  };
+  await handleIssueComment({ github, context: issueContext(), core: successfulCore });
+  assert.equal(github.calls.some(([name]) => name === "update"), false);
+  assert.match(
+    github.calls.find(([name]) => name === "comment")[1].body,
+    /did not allow the workflow to verify repository stars/,
+  );
+  assert.equal(github.calls.some(([name]) => name === "comment"), true);
+});
+
 test("a starred contributor claims an available issue and preserves unrelated labels", async () => {
   const github = fakeGitHub({
     issue: { state: "open", assignees: [], labels: [{ name: "bug" }, { name: "available" }] },
