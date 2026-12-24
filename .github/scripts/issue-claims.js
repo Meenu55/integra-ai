@@ -3,6 +3,8 @@ const EVENT_MARKER_PREFIX = "<!-- integra-issue-command:";
 const DEFAULT_COMMUNITY_INVITE_URL = "https://chat.whatsapp.com/J4DxsN4X80t4huivURaDij?s=cl&p=a&iam=2";
 const CLAIM_LABEL = "claimed";
 const AVAILABLE_LABEL = "available";
+const IN_PROGRESS_LABEL = "in-progress";
+const MAX_ACTIVE_CLAIMS = 5;
 
 function commandFromBody(body) {
   const command = String(body || "").trim().toLowerCase();
@@ -58,9 +60,35 @@ async function reply(github, owner, repo, issue_number, body, marker) {
 function claimFailure(issue, actor) {
   const existing = (issue.assignees || []).find((assignee) => !sameLogin(assignee.login, actor));
   if (existing) {
-    return `⚠️ **This issue has already been claimed!**\n\nThis issue is currently assigned to @${existing.login}.\n\nAnother contributor cannot claim an already-claimed issue.\n\nPlease explore other available issues. Thank you for your interest in contributing!`;
+    return `❌ **Issue Already Claimed!**\n\nSorry @${actor},\n\nThis issue has already been claimed and assigned to @${existing.login}.\n\nYou cannot claim an issue that is already assigned to another contributor.\n\nPlease explore other available issues.`;
   }
-  return "⚠️ **This issue has already been claimed!**\n\nThis issue is already assigned or marked as claimed. Please explore other available issues. Thank you for your interest in contributing!";
+  return `❌ **Issue Already Claimed!**\n\nSorry @${actor},\n\nThis issue is already claimed and assigned to you or has an existing claim record.\n\nPlease explore other available issues.`;
+}
+
+function claimLimitFailure(actor) {
+  return `⚠️ **Maximum Issue Claim Limit Reached!**\n\nHey @${actor},\n\nYou currently have **5 active claimed issues**, which is the maximum allowed per contributor.\n\nYou cannot claim additional issues until you complete or release one of your existing claimed issues.\n\nPlease:\n\n- Complete your existing assigned issues.\n- Submit your PRs and get them reviewed.\n- Release an issue if you are unable to work on it.\nOnce one of your existing claims is completed or released, you can claim another issue.\n\nThank you for contributing to Integra AI!`;
+}
+
+async function countActiveClaims(github, owner, repo, actor) {
+  const issues = await github.paginate(github.rest.issues.listForRepo, {
+    owner,
+    repo,
+    state: "open",
+    assignee: actor,
+    labels: CLAIM_LABEL,
+    per_page: 100,
+  });
+  const numbers = new Set();
+  for (const issue of issues) {
+    if (issue.pull_request) continue;
+    if (issue.state !== "open") continue;
+    if (!(issue.assignees || []).some((assignee) => sameLogin(assignee.login, actor))) continue;
+    if (!(issue.labels || []).some((label) =>
+      String(typeof label === "string" ? label : label.name).toLowerCase() === CLAIM_LABEL
+    )) continue;
+    numbers.add(issue.number);
+  }
+  return numbers.size;
 }
 
 async function claimIssue({ github, owner, repo, issue_number, actor }) {
@@ -72,10 +100,18 @@ async function claimIssue({ github, owner, repo, issue_number, actor }) {
     "0e8a16",
     "Issue claimed by a contributor",
   );
+  await ensureLabel(
+    github,
+    owner,
+    repo,
+    IN_PROGRESS_LABEL,
+    "fbca04",
+    "Issue is actively being worked on",
+  );
 
-  // The workflow's per-issue concurrency lock serializes claim attempts. This
-  // authoritative re-read and single update ensure a competing run sees the
-  // assigned contributor instead of treating a label alone as the claim.
+  // The workflow's repository-wide concurrency lock serializes claim attempts.
+  // This authoritative re-read and single update ensure a competing run sees
+  // the assigned contributor instead of treating a label alone as the claim.
   const current = await getIssue(github, owner, repo, issue_number);
   if (current.state !== "open") return { kind: "closed" };
   if ((current.assignees || []).length || (current.labels || []).some(
@@ -86,8 +122,11 @@ async function claimIssue({ github, owner, repo, issue_number, actor }) {
 
   const retainedLabels = (current.labels || [])
     .map((label) => label.name)
-    .filter((label) => label.toLowerCase() !== AVAILABLE_LABEL);
+    .filter((label) =>
+      ![AVAILABLE_LABEL, CLAIM_LABEL, IN_PROGRESS_LABEL].includes(label.toLowerCase())
+    );
   retainedLabels.push(CLAIM_LABEL);
+  retainedLabels.push(IN_PROGRESS_LABEL);
 
   await github.rest.issues.update({
     owner,
@@ -108,6 +147,7 @@ async function handleIssueComment({ github, context, core }) {
   const repo = repository.name;
   const issue_number = issue.number;
   const actor = comment.user.login;
+  let mutationCompleted = false;
   const marker = `${EVENT_MARKER_PREFIX}${comment.id} -->`;
   if (await commentsContain(github, owner, repo, issue_number, marker)) return;
 
@@ -147,6 +187,12 @@ async function handleIssueComment({ github, context, core }) {
         return;
       }
 
+      const activeClaims = await countActiveClaims(github, owner, repo, actor);
+      if (activeClaims >= MAX_ACTIVE_CLAIMS) {
+        await reply(github, owner, repo, issue_number, claimLimitFailure(actor), marker);
+        return;
+      }
+
       const result = await claimIssue({ github, owner, repo, issue_number, actor });
       if (result.kind === "closed") {
         await reply(github, owner, repo, issue_number, "❌ This issue is closed and cannot be claimed.", marker);
@@ -156,6 +202,7 @@ async function handleIssueComment({ github, context, core }) {
         await reply(github, owner, repo, issue_number, claimFailure(result.issue, actor), marker);
         return;
       }
+      mutationCompleted = true;
 
       const community = process.env.COMMUNITY_INVITE_URL || DEFAULT_COMMUNITY_INVITE_URL;
       await reply(
@@ -192,7 +239,7 @@ async function handleIssueComment({ github, context, core }) {
       .map((label) => label.name)
       .filter((name) => remainingAssignees.length
         ? name.toLowerCase() !== AVAILABLE_LABEL
-        : name.toLowerCase() !== CLAIM_LABEL);
+        : ![CLAIM_LABEL, IN_PROGRESS_LABEL].includes(name.toLowerCase()));
     if (!remainingAssignees.length && !labels.some((name) => name.toLowerCase() === AVAILABLE_LABEL)) {
       labels.push(AVAILABLE_LABEL);
     }
@@ -213,13 +260,69 @@ async function handleIssueComment({ github, context, core }) {
       assignees: remainingAssignees,
       labels,
     });
+    mutationCompleted = true;
     const releasedMessage = remainingAssignees.length
       ? `✅ @${actor} released your assignment. The issue remains assigned to ${remainingAssignees.map((login) => `@${login}`).join(", ")}.`
       : `✅ @${actor} released this issue. It is now available to claim.`;
     await reply(github, owner, repo, issue_number, releasedMessage, marker);
   } catch (error) {
+    try {
+      await reply(
+        github,
+        owner,
+        repo,
+        issue_number,
+        mutationCompleted
+          ? `⚠️ @${actor}, the issue state was updated, but GitHub API confirmation failed. Please use \`/claim-status\` to verify the result.`
+          : `⚠️ @${actor}, this command could not be processed because a GitHub API request failed. Please retry the command once GitHub API access is restored. No claim or release state was confirmed.`,
+        marker,
+      );
+    } catch {
+      // The workflow failure below remains the authoritative signal if GitHub
+      // is unavailable and a reply cannot be posted.
+    }
     core.setFailed(`Issue command could not be completed (issue #${issue_number}). GitHub API request failed; no success was reported.`);
     throw error;
+  }
+}
+
+async function drainIssueCommands({ github, context, core }) {
+  const owner = context.payload.repository.owner.login;
+  const repo = context.payload.repository.name;
+  const issues = await github.paginate(github.rest.issues.listForRepo, {
+    owner,
+    repo,
+    state: "open",
+    per_page: 100,
+  });
+
+  for (const issue of issues) {
+    if (issue.pull_request) continue;
+    const comments = await github.paginate(github.rest.issues.listComments, {
+      owner,
+      repo,
+      issue_number: issue.number,
+      per_page: 100,
+    });
+    for (const comment of comments) {
+      if (!commandFromBody(comment.body) || isBot(comment.user)) continue;
+      try {
+        await handleIssueComment({
+          github,
+          context: {
+            payload: {
+              repository: context.payload.repository,
+              issue: { number: issue.number },
+              comment,
+            },
+          },
+          core,
+        });
+      } catch {
+        // Continue draining later comments. handleIssueComment has already
+        // marked the run failed and attempted to post a retryable reply.
+      }
+    }
   }
 }
 
@@ -260,6 +363,8 @@ async function welcomeNewIssue({ github, context, communityInviteUrl }) {
 
 module.exports = {
   commandFromBody,
+  countActiveClaims,
+  drainIssueCommands,
   handleIssueComment,
   welcomeNewIssue,
 };

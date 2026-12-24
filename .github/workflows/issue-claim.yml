@@ -4,10 +4,11 @@ on:
   issue_comment:
     types: [created]
 
-# Serialize claim state changes for a given issue. The handler also re-reads
-# assignees while holding this lock before making its single issue update.
+# Serialize every issue command repository-wide. GitHub keeps at most one
+# pending run; the drain function reprocesses persistent comment records so
+# replaced pending runs cannot hide earlier valid commands.
 concurrency:
-  group: issue-claim-${{ github.event.issue.number }}
+  group: issue-claim-repository
   cancel-in-progress: false
 
 permissions:
@@ -29,5 +30,5 @@ jobs:
           COMMUNITY_INVITE_URL: ${{ vars.COMMUNITY_INVITE_URL }}
         with:
           script: |
-            const { handleIssueComment } = require("./.github/scripts/issue-claims.js");
-            await handleIssueComment({ github, context, core });
+            const { drainIssueCommands } = require("./.github/scripts/issue-claims.js");
+            await drainIssueCommands({ github, context, core });
