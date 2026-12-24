@@ -44,7 +44,9 @@ src/
 
 For procedure inputs, authorization, return shapes, errors, and client examples, see the [tRPC API Reference](docs/trpc-api-reference.md).
 
-## ⚙️ Environment Variables
+For a step-by-step production setup on Vercel with Neon, Better Auth/OAuth, Stream webhooks, and Inngest Cloud, see the [Production Deployment Guide](docs/deployment.md).
+
+## âš™ï¸ Environment Variables
 
 The repository includes an `env.example` template in the project root. Copy it to `.env.local`.
 
