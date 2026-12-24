@@ -35,7 +35,7 @@ Retrieval and processing are best-effort. A missing URL, unsuccessful response, 
 
 The `gpt-4o` chat-completions request contains:
 
-- A system message with the meeting summary and the agent's saved original instructions, plus guidance for answering from the meeting record and maintaining conversational continuity.
+- A system message with the meeting summary and answering guidance, followed by the agent's saved instructions, meeting name, and optional agenda as formatted by [buildMeetingAgentInstructions](meeting-agenda-and-prompts.md).
 - When available, a separate user-role message containing the formatted transcript evidence, passed as `JSON.stringify(transcriptContext)`.
 - Up to the last five non-empty-text channel messages, subject to the slice-before-filter behavior above. Agent messages use the assistant role; other messages use the user role.
 - The current `message.new` text as a user-role message.

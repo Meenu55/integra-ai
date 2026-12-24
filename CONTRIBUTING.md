@@ -367,7 +367,7 @@ streamVideo.video.connectOpenAi(...)
              |
              v
 realtimeClient.updateSession(...)
-  - supplies the agent's stored instructions
+  - combines saved agent instructions with the meeting name and optional agenda
              |
              v
 The AI agent participates in the Stream call
@@ -385,7 +385,7 @@ The implementation is in `src/app/api/webhook/route.ts`:
 4. **Resolve the configured agent.** It looks up the agent referenced by the meeting's `agentId`. If the agent does not exist, the handler returns HTTP 404.
 5. **Create the Stream call reference.** The handler uses `streamVideo.video.call("default", meetingId)`.
 6. **Connect the Realtime agent.** It calls `streamVideo.video.connectOpenAi` with the call, the server-side `OPENAI_API_KEY`, and `existingAgent.id` as `agentUserId`.
-7. **Bind the agent instructions.** It calls `realtimeClient.updateSession({ instructions: existingAgent.instructions })`. The saved instructions therefore configure the Realtime session when the agent is connected.
+7. **Bind the agent instructions.** The webhook passes the result of `buildMeetingAgentInstructions(existingAgent.instructions, existingMeeting.name, existingMeeting.agenda)` to `realtimeClient.updateSession` as `instructions`.
 
 The `agentUserId` is the configured agent's ID used as the agent participant identity in the Stream integration. It is not the meeting ID or the human caller's ID. The meeting ID identifies the call; the agent ID identifies the agent participant.
 
@@ -393,7 +393,7 @@ The `agentUserId` is the configured agent's ID used as the agent participant ide
 
 An agent's saved `instructions` define the role and behavior supplied to its Realtime session. For example, instructions can describe the agent's purpose, conversational style, responsibilities, and boundaries.
 
-The webhook loads these instructions from the agent associated with the meeting and passes them to `updateSession`. This keeps the session's agent configuration on the server rather than trusting instructions supplied by the browser.
+The server keeps the agent's role separate from user-supplied meeting context. See [Meeting agendas and AI prompts](docs/meeting-agenda-and-prompts.md) before changing how the webhook builds instructions.
 
 The current handler does not explicitly validate that the instruction string is non-empty before calling `updateSession`. A missing agent produces HTTP 404, but empty or malformed instructions are not handled by a dedicated validation branch in this code. If stricter behavior is required, validate the agent configuration before starting the Realtime connection.
 

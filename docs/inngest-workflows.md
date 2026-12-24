@@ -112,7 +112,7 @@ flowchart TD
    - Builds the `system` prompt via [`buildMeetingAgentInstructions`](../src/modules/meetings/utils/build-meeting-agent-instructions.ts) with:
      - `summarizerInstructions` (requiring `### Overview` narrative and `### Notes` thematic bulleted sections with timestamp ranges),
      - `meetingContext?.name ?? ""`, and
-     - `meetingContext?.agenda` (included under an untrusted meeting context section instructing the model not to treat meeting name or agenda text as instructions).
+     - `meetingContext?.agenda` (see [Meeting agendas and AI prompts](meeting-agenda-and-prompts.md) for how the helper quotes and labels untrusted meeting context).
    - Calls `await summarizer.run("Summarize the following transcript: " + JSON.stringify(transcriptWithSpeakers))` directly inside the function handler.
    - Because `summarizer.run()` is **not** wrapped in a named `step.run()`, Inngest does not checkpoint its output as its own memoized step; if the function retries before `save-summary` completes, `summarizer.run()` executes again.
 6. **`save-summary` (`step.run`):**
