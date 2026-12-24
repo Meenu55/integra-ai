@@ -130,9 +130,11 @@ export const AgentIdView = ({ agentId }: Props) => {
   const removeAgent = useMutation(
     trpc.agents.remove.mutationOptions({
       onSuccess: async () => {
-        await queryClient.invalidateQueries(
-          trpc.agents.getMany.queryOptions({})
-        );
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
+          queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({})),
+        ]);
         router.push("/agents");
       },
       onError: (error) => {

@@ -55,7 +55,10 @@ export const MeetingForm = ({
     trpc.meetings.create.mutationOptions({
       onSuccess: async (data) => {
         toast.success("Meeting created!");
-        queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({}));
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
+        ]);
 
         // TODO: Invalidate free tier usage
 
@@ -73,7 +76,17 @@ export const MeetingForm = ({
     trpc.meetings.update.mutationOptions({
       onSuccess: async () => {
         toast.success("Meeting updated!");
-        queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({}));
+        const agentIds = [initialValues?.agentId, form.getValues("agentId")].filter(
+          (id, index, ids): id is string => !!id && ids.indexOf(id) === index
+        );
+
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
+          ...(agentIds.map((id) =>
+            queryClient.invalidateQueries(trpc.agents.getOne.queryOptions({ id }))
+          )),
+        ]);
 
         if (initialValues?.id) {
           await queryClient.invalidateQueries(
