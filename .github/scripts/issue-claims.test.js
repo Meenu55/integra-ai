@@ -10,14 +10,11 @@ const {
 } = require("./issue-claims.js");
 const { extractLinkedIssues, verifyPullRequestClaim } = require("./pr-claim-guard.js");
 
-function fakeGitHub({ issue = {}, stargazerPages = [], comments = [] } = {}) {
+function fakeGitHub({ issue = {}, comments = [] } = {}) {
   const calls = [];
   const github = {
     calls,
     rest: {
-      activity: {
-        listStargazersForRepo: async ({ page }) => ({ data: stargazerPages[page - 1] || [] }),
-      },
       issues: {
         get: async () => ({ data: issue }),
         getLabel: async () => ({ data: {} }),
@@ -55,6 +52,20 @@ function fakeGitHub({ issue = {}, stargazerPages = [], comments = [] } = {}) {
   return github;
 }
 
+function fakeStargazerFetch(pages = [], status = 200) {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (status !== 200) {
+      return { ok: false, status, json: async () => ({}) };
+    }
+    const page = Number(new URL(url).searchParams.get("page"));
+    return { ok: true, status, json: async () => pages[page - 1] || [] };
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
+}
+
 function issueContext({ command = "/claim", actor = "contributor", userType = "User", number = 7 } = {}) {
   return {
     payload: {
@@ -76,14 +87,19 @@ test("checks stargazers across paginated API responses", async () => {
   const firstPage = Array.from({ length: 100 }, (_, index) => ({ login: `user${index}` }));
   const pages = [firstPage, [{ login: "Contributor" }]];
   assert.equal(
-    await isStarred(fakeGitHub({ stargazerPages: pages }), "srnsksyp", "integra-ai", "contributor"),
+    await isStarred("srnsksyp", "integra-ai", "contributor", fakeStargazerFetch(pages)),
     true,
   );
 });
 
 test("rejects users who have not starred and does not assign", async () => {
   const github = fakeGitHub({ issue: { state: "open", assignees: [], labels: [] } });
-  await handleIssueComment({ github, context: issueContext(), core: successfulCore });
+  await handleIssueComment({
+    github,
+    context: issueContext(),
+    core: successfulCore,
+    fetchImpl: fakeStargazerFetch([[]]),
+  });
   assert.equal(github.calls.some(([name]) => name === "update"), false);
   assert.match(github.calls.find(([name]) => name === "comment")[1].body, /must star/);
 });
@@ -91,14 +107,13 @@ test("rejects users who have not starred and does not assign", async () => {
 test("replies with star verification guidance when GitHub denies stargazer access", async () => {
   const github = fakeGitHub({
     issue: { state: "open", assignees: [], labels: [] },
-    stargazerPages: [[]],
   });
-  github.rest.activity.listStargazersForRepo = async () => {
-    const error = new Error("Resource not accessible by integration");
-    error.status = 403;
-    throw error;
-  };
-  await handleIssueComment({ github, context: issueContext(), core: successfulCore });
+  await handleIssueComment({
+    github,
+    context: issueContext(),
+    core: successfulCore,
+    fetchImpl: fakeStargazerFetch([], 403),
+  });
   assert.equal(github.calls.some(([name]) => name === "update"), false);
   assert.match(
     github.calls.find(([name]) => name === "comment")[1].body,
@@ -110,9 +125,13 @@ test("replies with star verification guidance when GitHub denies stargazer acces
 test("a starred contributor claims an available issue and preserves unrelated labels", async () => {
   const github = fakeGitHub({
     issue: { state: "open", assignees: [], labels: [{ name: "bug" }, { name: "available" }] },
-    stargazerPages: [[{ login: "contributor" }]],
   });
-  await handleIssueComment({ github, context: issueContext(), core: successfulCore });
+  await handleIssueComment({
+    github,
+    context: issueContext(),
+    core: successfulCore,
+    fetchImpl: fakeStargazerFetch([[{ login: "contributor" }]]),
+  });
   const update = github.calls.find(([name]) => name === "update")[1];
   assert.deepEqual(update.assignees, ["contributor"]);
   assert.deepEqual(update.labels, ["bug", "claimed"]);
@@ -122,13 +141,18 @@ test("a starred contributor claims an available issue and preserves unrelated la
 test("a second serialized claimant cannot replace the first assignee", async () => {
   const github = fakeGitHub({
     issue: { state: "open", assignees: [], labels: [] },
-    stargazerPages: [[{ login: "contributor" }, { login: "other" }]],
   });
-  await handleIssueComment({ github, context: issueContext(), core: successfulCore });
+  await handleIssueComment({
+    github,
+    context: issueContext(),
+    core: successfulCore,
+    fetchImpl: fakeStargazerFetch([[{ login: "contributor" }, { login: "other" }]]),
+  });
   await handleIssueComment({
     github,
     context: issueContext({ actor: "other", number: 7 }),
     core: successfulCore,
+    fetchImpl: fakeStargazerFetch([[{ login: "contributor" }, { login: "other" }]]),
   });
   assert.equal(github.calls.filter(([name]) => name === "update").length, 1);
   assert.deepEqual(github.calls.find(([name]) => name === "update")[1].assignees, ["contributor"]);
