@@ -3,11 +3,16 @@ import JSONL from "jsonl-parse-stringify";
 import { createAgent, openai, TextMessage } from "@inngest/agent-kit";
 
 import { db } from "@/db";
-import { agents, meetings, user } from "@/db/schema";
+import { agents, meetingDecisionItems, meetings, user } from "@/db/schema";
 import { inngest } from "@/inngest/client";
 
 import { StreamTranscriptItem } from "@/modules/meetings/types";
 import { buildMeetingAgentInstructions } from "@/modules/meetings/utils/build-meeting-agent-instructions";
+import {
+  extractAndStoreDecisionItems,
+  filterNewDecisionItems,
+  resolveDecisionOwner,
+} from "@/modules/meetings/server/decision-items";
 
 export const SUMMARY_FAILURE_MESSAGE = "Summary generation failed. Please retry.";
 
@@ -123,7 +128,11 @@ export const meetingsProcessing = inngest.createFunction(
 
     const meetingContext = await step.run("load-meeting-context", async () => {
       const [meeting] = await db
-        .select({ name: meetings.name, agenda: meetings.agenda })
+        .select({
+          name: meetings.name,
+          agenda: meetings.agenda,
+          userId: meetings.userId,
+        })
         .from(meetings)
         .where(eq(meetings.id, event.data.meetingId));
 
@@ -159,5 +168,102 @@ export const meetingsProcessing = inngest.createFunction(
           )
         );
     });
+
+    // Decision register extraction runs only after the markdown summary is
+    // saved, and every failure inside it is contained, so an AI or storage
+    // error can never block or undo the summary (issue #212).
+    await step.run("extract-decision-items", async () => {
+      if (!meetingContext) return { stored: 0, failed: false };
+
+      const extractor = createAgent({
+        name: "decision-extractor",
+        system: decisionExtractorInstructions,
+        model: openai({ model: "gpt-4o", apiKey: process.env.OPENAI_API_KEY }),
+      });
+
+      return extractAndStoreDecisionItems({
+        extract: async () => {
+          const { output: extractionOutput } = await extractor.run(
+            "Extract decisions and unresolved questions from the following transcript: " +
+              JSON.stringify(transcriptWithSpeakers)
+          );
+          return (extractionOutput[0] as TextMessage).content as string;
+        },
+        store: async (items) => {
+          // Owners are only linked to people already tied to this meeting:
+          // the meeting owner and speakers who are workspace members. Names
+          // are never matched against the whole user table.
+          const speakerIds = [
+            ...new Set(transcript.map((item) => item.speaker_id)),
+          ];
+          const ownerCandidates = await db
+            .select({ id: user.id, name: user.name, email: user.email })
+            .from(user)
+            .where(
+              inArray(user.id, [...speakerIds, meetingContext.userId])
+            );
+
+          const existing = await db
+            .select({ dedupKey: meetingDecisionItems.dedupKey })
+            .from(meetingDecisionItems)
+            .where(eq(meetingDecisionItems.meetingId, event.data.meetingId));
+
+          const freshItems = filterNewDecisionItems(
+            items,
+            existing.map((row) => row.dedupKey)
+          );
+          if (freshItems.length === 0) return 0;
+
+          const inserted = await db
+            .insert(meetingDecisionItems)
+            .values(
+              freshItems.map((item) => ({
+                meetingId: event.data.meetingId,
+                userId: meetingContext.userId,
+                type: item.type,
+                text: item.text,
+                ownerName: item.ownerName ?? null,
+                ownerUserId:
+                  resolveDecisionOwner(item.ownerName, ownerCandidates)
+                    ?.id ?? null,
+                sourceEvidence: item.sourceEvidence ?? null,
+                confidence: item.confidence ?? null,
+                dedupKey: item.dedupKey,
+              }))
+            )
+            .onConflictDoNothing({
+              target: [
+                meetingDecisionItems.meetingId,
+                meetingDecisionItems.dedupKey,
+              ],
+            })
+            .returning({ id: meetingDecisionItems.id });
+
+          return inserted.length;
+        },
+        onError: (error) => {
+          console.error("Meeting decision extraction failed", {
+            meetingId: event.data.meetingId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        },
+      });
+    });
   }
 );
+
+const decisionExtractorInstructions = `
+        You extract a structured decision register from a meeting transcript.
+
+        Return only a JSON object, with no markdown fences or commentary, in exactly this shape:
+        {"items":[{"type":"decision","text":"...","ownerName":"...","sourceEvidence":"...","confidence":0.9}]}
+
+        Rules:
+        - "type" is "decision" for something the group agreed or committed to, and "question" for an unresolved question that still needs an answer.
+        - "text" is one short, self-contained sentence.
+        - "ownerName" is the name of the person explicitly assigned or volunteering, exactly as named in the transcript, or null when nobody was assigned. Never invent a name and never include email addresses or other contact details.
+        - "sourceEvidence" is a short quote from the transcript that supports the item.
+        - "confidence" is a number between 0 and 1 reflecting how clearly the transcript supports the item.
+        - Do not repeat the same decision or question twice.
+        - Return {"items":[]} when the transcript contains no decisions or unresolved questions.
+    `.trim();

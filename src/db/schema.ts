@@ -1,5 +1,16 @@
 import { nanoid } from "nanoid";
-import { pgTable, text, timestamp, boolean, pgEnum } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  pgEnum,
+  real,
+  index,
+  uniqueIndex,
+  check,
+} from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -100,6 +111,67 @@ export const meetings = pgTable("meetings", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+export const decisionItemType = pgEnum("decision_item_type", [
+  "decision",
+  "question",
+]);
+
+export const decisionItemStatus = pgEnum("decision_item_status", [
+  "suggested",
+  "open",
+  "resolved",
+]);
+
+// Structured post-meeting register (issue #212). One row per extracted
+// decision or unresolved question. `userId` mirrors the meeting owner so
+// every read and write can be scoped to the signed-in user without a join,
+// and `dedupKey` makes reprocessing idempotent per meeting.
+export const meetingDecisionItems = pgTable(
+  "meeting_decision_items",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => nanoid()),
+    meetingId: text("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: decisionItemType("type").notNull(),
+    text: text("text").notNull(),
+    status: decisionItemStatus("status").notNull().default("suggested"),
+    // Name exactly as suggested by extraction; kept even when it cannot be
+    // linked to a workspace member yet.
+    ownerName: text("owner_name"),
+    ownerUserId: text("owner_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    // Short transcript quote supporting the item, plus extraction confidence.
+    sourceEvidence: text("source_evidence"),
+    confidence: real("confidence"),
+    dedupKey: text("dedup_key").notNull(),
+    resolvedAt: timestamp("resolved_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("meeting_decision_items_meeting_dedup_idx").on(
+      table.meetingId,
+      table.dedupKey
+    ),
+    index("meeting_decision_items_user_status_idx").on(
+      table.userId,
+      table.status
+    ),
+    index("meeting_decision_items_meeting_idx").on(table.meetingId),
+    check(
+      "meeting_decision_items_confidence_range",
+      sql`${table.confidence} IS NULL OR (${table.confidence} >= 0 AND ${table.confidence} <= 1)`
+    ),
+  ]
+);
 
 export const webhookEvents = pgTable("webhook_events", {
   eventId: text("event_id").primaryKey(),

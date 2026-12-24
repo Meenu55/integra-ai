@@ -16,7 +16,7 @@ import {
 } from "drizzle-orm";
 
 import { db } from "@/db";
-import { agents, meetings, user } from "@/db/schema";
+import { agents, meetingDecisionItems, meetings, user } from "@/db/schema";
 import { streamVideo } from "@/lib/stream-video";
 import { generateAvatarUri } from "@/lib/avatar";
 import { createTRPCRouter, protectedProcedure } from "@/trpc/init";
@@ -33,6 +33,27 @@ import { streamChat } from "@/lib/stream-chat";
 import { withRegularStreamRole } from "./stream-user";
 import { inngest } from "@/inngest/client";
 import { SUMMARY_FAILURE_MESSAGE } from "@/inngest/functions";
+import {
+  buildDecisionItemUpdate,
+  DECISION_ITEM_STATUSES,
+  DECISION_ITEM_TYPES,
+} from "./decision-items";
+
+const decisionItemSelection = {
+  ...getTableColumns(meetingDecisionItems),
+  owner: {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    image: user.image,
+  },
+};
+
+const isUniqueViolation = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error as { code?: unknown }).code === "23505";
 
 export const meetingsRouter = createTRPCRouter({
   retrySummaryProcessing: protectedProcedure
@@ -220,6 +241,223 @@ export const meetingsRouter = createTRPCRouter({
       });
 
       return transcriptWithSpeakers;
+    }),
+  getDecisionItems: protectedProcedure
+    .input(
+      z.object({
+        meetingId: z.string().min(1),
+        type: z.enum(DECISION_ITEM_TYPES).nullish(),
+        status: z.enum(DECISION_ITEM_STATUSES).nullish(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const [existingMeeting] = await db
+        .select({ id: meetings.id })
+        .from(meetings)
+        .where(
+          and(
+            eq(meetings.id, input.meetingId),
+            eq(meetings.userId, ctx.auth.user.id)
+          )
+        );
+
+      if (!existingMeeting) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+      }
+
+      return db
+        .select(decisionItemSelection)
+        .from(meetingDecisionItems)
+        .leftJoin(user, eq(meetingDecisionItems.ownerUserId, user.id))
+        .where(
+          and(
+            eq(meetingDecisionItems.meetingId, input.meetingId),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id),
+            input.type ? eq(meetingDecisionItems.type, input.type) : undefined,
+            input.status
+              ? eq(meetingDecisionItems.status, input.status)
+              : undefined
+          )
+        )
+        .orderBy(
+          desc(meetingDecisionItems.createdAt),
+          desc(meetingDecisionItems.id)
+        );
+    }),
+  getOpenDecisionItems: protectedProcedure
+    .input(
+      z.object({
+        type: z.enum(DECISION_ITEM_TYPES).nullish(),
+        status: z.enum(DECISION_ITEM_STATUSES).nullish(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      // Account-wide register: by default everything still needing review
+      // or an answer (suggested and open), across all of the user's meetings.
+      return db
+        .select({
+          ...decisionItemSelection,
+          meetingName: meetings.name,
+        })
+        .from(meetingDecisionItems)
+        .innerJoin(meetings, eq(meetingDecisionItems.meetingId, meetings.id))
+        .leftJoin(user, eq(meetingDecisionItems.ownerUserId, user.id))
+        .where(
+          and(
+            eq(meetingDecisionItems.userId, ctx.auth.user.id),
+            eq(meetings.userId, ctx.auth.user.id),
+            input.type ? eq(meetingDecisionItems.type, input.type) : undefined,
+            input.status
+              ? eq(meetingDecisionItems.status, input.status)
+              : inArray(meetingDecisionItems.status, ["suggested", "open"])
+          )
+        )
+        .orderBy(
+          desc(meetingDecisionItems.createdAt),
+          desc(meetingDecisionItems.id)
+        )
+        .limit(200);
+    }),
+  updateDecisionItem: protectedProcedure
+    .input(
+      z.object({
+        id: z.string().min(1),
+        type: z.enum(DECISION_ITEM_TYPES).optional(),
+        text: z.string().trim().min(1).max(500).optional(),
+        status: z.enum(DECISION_ITEM_STATUSES).optional(),
+        ownerName: z.string().trim().max(120).nullable().optional(),
+        // Only the signed-in user can be linked manually; extraction links
+        // other workspace members who took part in the meeting.
+        assignToMe: z.boolean().optional(),
+        clearOwner: z.boolean().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const [existingItem] = await db
+        .select()
+        .from(meetingDecisionItems)
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        );
+
+      if (!existingItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+
+      const fields = buildDecisionItemUpdate(existingItem, {
+        type: input.type,
+        text: input.text,
+        status: input.status,
+        ownerName: input.clearOwner
+          ? null
+          : input.assignToMe
+            ? ctx.auth.user.name
+            : input.ownerName,
+        ownerUserId: input.clearOwner
+          ? null
+          : input.assignToMe
+            ? ctx.auth.user.id
+            : undefined,
+      });
+
+      try {
+        const [updatedItem] = await db
+          .update(meetingDecisionItems)
+          .set(fields)
+          .where(
+            and(
+              eq(meetingDecisionItems.id, input.id),
+              eq(meetingDecisionItems.userId, ctx.auth.user.id)
+            )
+          )
+          .returning();
+
+        if (!updatedItem) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Decision item not found",
+          });
+        }
+        return updatedItem;
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Another item with the same text already exists in this meeting",
+          });
+        }
+        throw error;
+      }
+    }),
+  resolveDecisionItem: protectedProcedure
+    .input(z.object({ id: z.string().min(1), resolved: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const [existingItem] = await db
+        .select()
+        .from(meetingDecisionItems)
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        );
+
+      if (!existingItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+
+      const [updatedItem] = await db
+        .update(meetingDecisionItems)
+        .set(
+          buildDecisionItemUpdate(existingItem, {
+            status: input.resolved ? "resolved" : "open",
+          })
+        )
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        )
+        .returning();
+
+      if (!updatedItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+      return updatedItem;
+    }),
+  removeDecisionItem: protectedProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const [removedItem] = await db
+        .delete(meetingDecisionItems)
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        )
+        .returning();
+
+      if (!removedItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+      return removedItem;
     }),
   generateToken: protectedProcedure.mutation(async ({ ctx }) => {
     await streamVideo.upsertUsers([

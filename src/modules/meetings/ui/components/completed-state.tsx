@@ -12,6 +12,7 @@ import {
   ClockFadingIcon,
   SparklesIcon,
   CopyIcon,
+  ListChecksIcon,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import { format } from "date-fns";
 import { formatDuration } from "@/lib/utils";
 import { Transcript } from "./transcript";
 import { ChatProvider } from "./chat-provider";
+import { DecisionRegister } from "./decision-register";
 
 interface Props {
   data: MeetingGetOne;
@@ -167,6 +169,14 @@ export const CompletedState = ({ data }: Props) => {
                 <SparklesIcon />
                 Ask AI
               </TabsTrigger>
+
+              <TabsTrigger
+                value="decisions"
+                className="text-muted-foreground rounded-none bg-background data-[state=active]:shadow-none border-b-2 border-transparent data-[state=active]:border-b-primary data-[state=active]:text-accent-foreground h-full hover:text-accent-foreground"
+              >
+                <ListChecksIcon />
+                Decisions
+              </TabsTrigger>
             </TabsList>
 
             <ScrollBar orientation="horizontal" />
@@ -175,6 +185,10 @@ export const CompletedState = ({ data }: Props) => {
 
         <TabsContent value="chat">
           <ChatProvider meetingId={data.id} meetingName={data.name} />
+        </TabsContent>
+
+        <TabsContent value="decisions">
+          <DecisionRegister meetingId={data.id} />
         </TabsContent>
 
         <TabsContent value="transcript">
