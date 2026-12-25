@@ -35,6 +35,9 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
+      - name: Task model regression tests
+        run: node --import tsx --test src/modules/meetings/server/__tests__/task-logic.test.ts
+
       - name: Lint
         run: npm run lint
 

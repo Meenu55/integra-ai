@@ -47,7 +47,7 @@ The shared constants in [`src/constants.ts`](../src/constants.ts) are:
 
 These four values are exported constants. The current nuqs parsers explicitly use `DEFAULT_PAGE`; the other page-size constants are not applied by the filter parsers or `DataPagination` component. Do not assume that `MIN_PAGE_SIZE` and `MAX_PAGE_SIZE` are enforced by this URL-state layer. Check the relevant tRPC procedure/database query before changing page-size behavior.
 
-Both `from` and `to` are currently parsed as strings. The URL parser does not validate or convert them to JavaScript `Date` values.
+Both `from` and `to` are currently parsed as strings. The URL parser does not validate or convert them to JavaScript `Date` values. `isReversedDateRange(from, to)` in `src/lib/filters.ts` checks that `from` is not later than `to`: the meetings page skips the query and shows an inline message for a reversed range, and `meetings.getMany` rejects it with `BAD_REQUEST`. Equal dates and open-ended ranges are valid.
 
 ## Server-side parsing and prefetch
 

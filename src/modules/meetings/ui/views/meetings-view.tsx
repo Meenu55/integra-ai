@@ -6,6 +6,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTRPC } from "@/trpc/client";
 import { DataTable } from "@/components/data-table";
 import { ErrorState } from "@/components/error-state";
+import { isReversedDateRange, REVERSED_DATE_RANGE_MESSAGE } from "@/lib/filters";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingState } from "@/components/loading-state";
 import { DataPagination } from "@/components/data-pagination";
@@ -14,6 +15,26 @@ import { columns } from "../components/column";
 import { useMeetingsFilters } from "../../hooks/use-meetings-filter";
 
 export const MeetingsView = () => {
+  const [filters] = useMeetingsFilters();
+
+  // Don't send a range the server will reject. Once the range is fixed, the
+  // list mounts again and runs its query.
+  if (isReversedDateRange(filters.from, filters.to)) {
+    return (
+      <p
+        role="alert"
+        className="px-4 md:px-8 py-10 text-center text-sm text-destructive"
+      >
+        {REVERSED_DATE_RANGE_MESSAGE} Change or clear the date range to see your
+        meetings.
+      </p>
+    );
+  }
+
+  return <MeetingsList />;
+};
+
+const MeetingsList = () => {
   const trpc = useTRPC();
   const router = useRouter();
   const [filters, setFilters] = useMeetingsFilters();

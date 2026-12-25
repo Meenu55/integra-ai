@@ -20,6 +20,22 @@ export const hasActiveMeetingsFilters = (
       filters.to
   );
 
+export const REVERSED_DATE_RANGE_MESSAGE =
+  "Start date must be before or equal to the end date.";
+
+/**
+ * True when both dates are set and `from` is later than `to`. The values are
+ * compared as instants, so different UTC offsets are handled. Open-ended
+ * ranges are never reversed.
+ */
+export const isReversedDateRange = (
+  from: string | null | undefined,
+  to: string | null | undefined
+): boolean => {
+  if (!from || !to) return false;
+  return new Date(from).getTime() > new Date(to).getTime();
+};
+
 export const getResetMeetingsFilters = (): Partial<MeetingsFilterState> => ({
   search: "",
   status: null,

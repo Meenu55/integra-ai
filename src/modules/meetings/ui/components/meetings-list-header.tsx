@@ -17,6 +17,8 @@ import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   getResetMeetingsFilters,
   hasActiveMeetingsFilters,
+  isReversedDateRange,
+  REVERSED_DATE_RANGE_MESSAGE,
 } from "@/lib/filters";
 
 import { StatusFilter } from "./status-filter";
@@ -36,6 +38,8 @@ export const MeetingsListHeader = () => {
           to: filters.to ? parseISO(filters.to) : undefined,
         }
       : undefined;
+
+  const isRangeReversed = isReversedDateRange(filters.from, filters.to);
 
   const isAnyFilterModified = hasActiveMeetingsFilters(filters);
 
@@ -78,7 +82,11 @@ export const MeetingsListHeader = () => {
             <AgentIdFilter />
             <Popover>
               <PopoverTrigger asChild>
-                <Button variant="outline" aria-label="Filter meetings by date range">
+                <Button
+                  variant="outline"
+                  aria-label="Filter meetings by date range"
+                  className={isRangeReversed ? "border-destructive" : undefined}
+                >
                   <CalendarDaysIcon className="size-4" />
                   {dateLabel}
                 </Button>
@@ -91,6 +99,11 @@ export const MeetingsListHeader = () => {
                   numberOfMonths={2}
                   autoFocus
                 />
+                {isRangeReversed && (
+                  <p className="border-t p-2 text-sm text-destructive">
+                    {REVERSED_DATE_RANGE_MESSAGE}
+                  </p>
+                )}
                 {(filters.from || filters.to) && (
                   <div className="border-t p-2">
                     <Button
