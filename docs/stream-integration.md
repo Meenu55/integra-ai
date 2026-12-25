@@ -48,6 +48,20 @@ The clients have separate responsibilities:
 
 The shared identifier is the Integra user or agent ID. Each Stream product maintains its own user record; sharing an ID does not merge the Video and Chat user directories.
 
+## Meeting creation and cleanup
+
+`meetings.create` verifies agent ownership, generates a meeting ID and uses it
+for both the default Stream call and its `custom.meetingId`. If call creation
+fails, no database insert runs. The agent upsert must also succeed before the
+meeting can appear in the list.
+
+If the upsert or insert fails, including when the agent disappears during
+setup, the mutation attempts to delete the new call and propagates the original
+error. Cleanup is best effort. If deletion fails, the server logs the meeting ID
+for reconciliation. The agent account may be shared and is never deleted here.
+
+Run `npm run test:meeting-create` to exercise these paths with mocked services.
+
 ## Authentication and Token Generation
 
 Both token mutations use `protectedProcedure` in [`src/trpc/init.ts`](../src/trpc/init.ts). It reads the Better Auth session and returns `UNAUTHORIZED` when no session exists. The procedures use `ctx.auth.user.id` as the Stream user ID.
