@@ -17,7 +17,11 @@ type Priority = "low" | "medium" | "high";
 const states: State[] = ["draft", "open", "in_progress", "blocked", "completed"];
 const priorities: Priority[] = ["low", "medium", "high"];
 const inputClass = "rounded border bg-white px-2 py-1 text-sm max-w-full";
-const dueInput = (value: Date | string | null) => value ? new Date(value).toISOString().slice(0, 10) : "";
+const dueInput = (value: Date | string | null) => {
+  if (!value) return "";
+  const d = new Date(value);
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+};
 const dateIso = (date: string) => date ? new Date(date + "T00:00:00").toISOString() : null;
 
 function TaskCard({ item, refresh, userId }: { item: Task; refresh: () => void; userId?: string }) {
