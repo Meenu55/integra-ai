@@ -54,11 +54,62 @@ Both token mutations use `protectedProcedure` in [`src/trpc/init.ts`](../src/trp
 
 For Video, [`CallView`](../src/modules/call/ui/views/call-view.tsx) first loads the meeting with `meetings.getOne`, which scopes the lookup to the authenticated user. `CallProvider` then passes the session user's ID, name and image to `CallConnect`. The token mutation itself accepts no meeting ID; its authorization is the signed-in session.
 
+## Security & Least-Privilege Role Provisioning
+
+Regular application users must be provisioned in Stream with the least-privilege `user` role, not `admin`. These users need participant and messaging access, not Stream administrative privileges. Granting admin access would unnecessarily expand what a compromised user identity could do.
+
+The role policy value is `DEFAULT_STREAM_USER_ROLE = "user"`. In the current implementation, [`src/modules/meetings/server/stream-user.ts`](../src/modules/meetings/server/stream-user.ts) does not export a named constant; `withRegularStreamRole` enforces the `"user"` literal directly:
+
+```ts
+export function withRegularStreamRole<T extends { id: string }>(user: T) {
+  return {
+    ...user,
+    role: "user" as const,
+  };
+}
+```
+
+The helper returns a new object, preserves the fields supplied by the caller, and sets `role` after spreading them. Thus, even if a caller supplies `role: "admin"`, the enforced `role: "user"` wins. The helper does not remove arbitrary extra fields; the provisioning call sites also construct narrow payloads from the authenticated user's ID and only the profile fields they need, rather than passing the full auth user object.
+
+### Stream Video and Chat user provisioning
+
+The protected `meetings.generateToken` mutation provisions the signed-in user in Stream Video with `streamVideo.upsertUsers`, then creates the Video token. Its payload contains the user's ID, name and image; if the profile image is missing, the server supplies an initials avatar. The helper is applied immediately before the upsert:
+
+```ts
+await streamVideo.upsertUsers([
+  withRegularStreamRole({
+    id: ctx.auth.user.id,
+    name: ctx.auth.user.name,
+    image:
+      ctx.auth.user.image ??
+      generateAvatarUri({ seed: ctx.auth.user.name, variant: "initials" }),
+  }),
+]);
+```
+
+The protected `meetings.generateChatToken` mutation creates a Chat token for the authenticated user's ID and provisions that user with `streamChat.upsertUser`. Its upsert payload contains only the ID, with the same enforced role:
+
+```ts
+const token = streamChat.createToken(ctx.auth.user.id);
+await streamChat.upsertUser(
+  withRegularStreamRole({ id: ctx.auth.user.id })
+);
+return token;
+```
+
+These are separate Stream product user records. The Video meeting-creation path also calls `streamVideo.upsertUsers` for its associated agent, and the Ask AI webhook path calls `streamChat.upsertUser` for the replying agent; those are separate server-controlled agent provisioning paths, not the regular-user token mutations.
+
+The security tests in [`src/modules/meetings/server/__tests__/stream-user.test.ts`](../src/modules/meetings/server/__tests__/stream-user.test.ts) protect the regular-user role in both Video-shaped and Chat-shaped payloads, preservation of supplied fields, and resistance to a caller-supplied `admin` role. Run them with:
+
+```bash
+npx tsx --test src/modules/meetings/server/__tests__/stream-user.test.ts
+```
+
 ### Video: `meetings.generateToken`
 
 In [`src/modules/meetings/server/procedures.ts`](../src/modules/meetings/server/procedures.ts), `generateToken`:
 
-1. Upserts the authenticated user into Stream Video with their Integra ID, name, `admin` role and image. If the auth profile has no image, it generates an initials avatar.
+1. Upserts the authenticated user into Stream Video with their Integra ID, name, image and enforced `user` role. If the auth profile has no image, it generates an initials avatar.
 2. Sets `exp` to the current Unix time plus 3,600 seconds.
 3. Calls `streamVideo.generateUserToken` for the authenticated user's ID and returns the token.
 
@@ -71,7 +122,7 @@ The procedure also passes `validity_in_seconds` using a value calculated as the 
 The `generateChatToken` protected mutation in [`src/modules/meetings/server/procedures.ts`](../src/modules/meetings/server/procedures.ts):
 
 1. Creates a Chat token for `ctx.auth.user.id` with `streamChat.createToken`.
-2. Upserts that ID into Stream Chat with the `admin` role.
+2. Upserts that ID into Stream Chat with the enforced `user` role.
 3. Returns the token.
 
 No expiry argument is supplied to `createToken` here, so this repository does not set a Chat token lifetime explicitly. [`ChatUI`](../src/modules/meetings/ui/components/chat-ui.tsx) supplies a token-provider callback to `useCreateChatClient`; the callback requests a token from the protected mutation and throws on failure. The code does not implement a separate token refresh timer.
@@ -108,14 +159,16 @@ The Better Auth session supplies the user's Integra ID to both providers and to 
 
 Upserts happen at specific integration points rather than through a global background sync:
 
-- **Video user:** `generateToken` upserts the signed-in user, including name and image. When a meeting is created, the server also upserts its associated agent into Video with role `user`.
-- **Chat user:** `generateChatToken` upserts the signed-in user's ID and `admin` role. The Chat client receives the session name and image as `userData`. When the Ask AI webhook responds, it upserts the agent into Chat with a generated avatar and sends the reply using that agent identity.
+- **Video user:** `generateToken` upserts the signed-in user, including name and image, with role `user`. When a meeting is created, the server also upserts its associated agent into Video with role `user`.
+- **Chat user:** `generateChatToken` upserts the signed-in user's ID with role `user`. The Chat client receives the session name and image as `userData`. When the Ask AI webhook responds, it upserts the agent into Chat with a generated avatar and sends the reply using that agent identity.
 
 [`generateAvatarUri`](../src/lib/avatar.tsx) uses DiceBear's `initials` or `botttsNeutral` avatar collection and returns a data URI. Human profiles use `initials` when no image is available in the Video provider and token upsert. Agent profiles use `botttsNeutral` when the agent is upserted for a Video meeting or posts an Ask AI reply. Chat's human `userData` uses an empty image string when the auth session has no image; it does not call the avatar helper in that provider.
 
 ## Webhook Integration
 
 Stream sends HTTP `POST` requests to the Next.js route [`src/app/api/webhook/route.ts`](../src/app/api/webhook/route.ts), exposed as `/api/webhook`. The handler reads the raw request body and requires both `x-signature` and `x-api-key` headers. It verifies the signature with `streamVideo.verifyWebhook(body, signature)` before parsing or dispatching the event. Missing headers receive HTTP 400; an invalid signature receives HTTP 401. The route checks that `x-api-key` is present but does not explicitly compare its value with an environment variable.
+
+The order is security-sensitive: the route first reads both headers and returns HTTP 400 if either is missing; only then does it read the raw body and verify that exact body with `streamVideo.verifyWebhook(body, signature)`. A failed verification returns HTTP 401. JSON parsing, event-type validation, deduplication and event processing occur only after signature verification succeeds. Do not bypass or move this check after parsing or processing: unverified requests must not be allowed to trigger database changes, Stream operations or other event effects. The API-key header is required for presence only; its value is not independently compared by this route.
 
 The following are the event types with implemented dispatch branches:
 
