@@ -44,7 +44,8 @@ export async function extractMeetingTasks(meetingId: string, expectedSummary: st
       priority: suggestion.priority,
     }).onConflictDoUpdate({
       target: [meetingTaskSuggestions.meetingId, meetingTaskSuggestions.sourceKey],
-      set: { summaryHash: hash, updatedAt: new Date() },
+      set: { summaryHash: hash, title: suggestion.title, description: suggestion.description ?? null,
+        priority: suggestion.priority, updatedAt: new Date() },
       setWhere: eq(meetingTaskSuggestions.status, "pending"),
     });
     count++;

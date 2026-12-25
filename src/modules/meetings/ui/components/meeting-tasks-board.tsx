@@ -120,11 +120,13 @@ export function MeetingTasksBoard({ meetingId }: { meetingId?: string }) {
   const { data: session } = authClient.useSession();
   const [status, setStatus] = useState<State | "all">("all");
   const [showCompleted, setShowCompleted] = useState(false);
+  const [priorityFilter, setPriorityFilter] = useState<Priority | "all">("all");
   const [newTitle, setNewTitle] = useState("");
   const [newPriority, setNewPriority] = useState<Priority>("medium");
   const [newDue, setNewDue] = useState("");
   const taskOptions = trpc.tasks.list.queryOptions({
-    meetingId, status: status === "all" ? undefined : status, showCompleted,
+    meetingId, status: status === "all" ? undefined : status,
+    priority: priorityFilter === "all" ? undefined : priorityFilter, showCompleted,
   });
   const taskQuery = useQuery(taskOptions);
   const suggestOptions = trpc.tasks.suggestions.queryOptions({ meetingId: meetingId ?? "" });
@@ -163,6 +165,9 @@ export function MeetingTasksBoard({ meetingId }: { meetingId?: string }) {
     <div className="flex flex-wrap items-center gap-3">
       <label className="text-sm">Status <select className={inputClass} value={status} onChange={e => setStatus(e.target.value as State | "all")}>
         <option value="all">All active</option>{states.map(s => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+      </select></label>
+      <label className="text-sm">Priority <select className={inputClass} value={priorityFilter} onChange={e => setPriorityFilter(e.target.value as Priority | "all")}>
+        <option value="all">All priorities</option>{priorities.map(p => <option key={p} value={p}>{p}</option>)}
       </select></label>
       <label className="text-sm"><input type="checkbox" checked={showCompleted} onChange={e => setShowCompleted(e.target.checked)} /> Show completed</label>
     </div>
