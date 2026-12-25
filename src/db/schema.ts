@@ -101,6 +101,10 @@ export const meetings = pgTable("meetings", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+export const webhookEvents = pgTable("webhook_events", {
+  eventId: text("event_id").primaryKey(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
 
 // Tasks are personal resources until organization membership authorization is merged.
 // An assignee is either the meeting owner or unset; no cross-user access is inferred.
