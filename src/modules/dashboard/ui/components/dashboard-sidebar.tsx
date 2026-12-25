@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { BotIcon, StarIcon, VideoIcon } from "lucide-react";
+import { BotIcon, StarIcon, VideoIcon, ListTodoIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { usePathname } from "next/navigation";
@@ -26,6 +26,11 @@ const firstSection = [
     icon: VideoIcon,
     label: "Meetings",
     href: "/meetings",
+  },
+  {
+    icon: ListTodoIcon,
+    label: "Tasks",
+    href: "/tasks",
   },
   {
     icon: BotIcon,
