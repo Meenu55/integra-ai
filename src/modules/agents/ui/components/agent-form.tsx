@@ -62,7 +62,10 @@ export const AgentForm = ({
     trpc.agents.create.mutationOptions({
       onSuccess: async () => {
         toast.success(isEdit ? "Agent updated!" : "Agent created!");
-        queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({}));
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
+        ]);
         onSuccess?.();
       },
       onError: (error) => toast.error(error.message),
@@ -73,7 +76,10 @@ export const AgentForm = ({
     trpc.agents.update.mutationOptions({
       onSuccess: async () => {
         toast.success("Agent updated!");
-        queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({}));
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
+        ]);
         if (initialValues?.id) {
           await queryClient.invalidateQueries(
             trpc.agents.getOne.queryOptions({ id: initialValues.id })

@@ -19,12 +19,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
+
+      - name: Test issue automation
+        run: node --test .github/scripts/*.test.js
 
       # The README uses --legacy-peer-deps for React 19, so CI does the same.
       # (npm ci is not used because package-lock.json is currently out of sync
@@ -60,9 +63,9 @@ jobs:
       NEXT_PUBLIC_APP_URL: "http://localhost:3000"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm

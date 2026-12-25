@@ -132,6 +132,31 @@ For `message.new`, the route requires a user ID, channel ID and message text, an
 
 See the [Ask AI Post-Meeting Architecture](ask-ai-architecture.md) guide for the complete `message.new` lifecycle, transcript grounding limits, prompt construction, and prompt-injection defenses.
 
+### Delivery deduplication and retries
+
+Apply [0001_webhook_events.sql](../drizzle/0001_webhook_events.sql) before deploying the route.
+After verification, the route uses [Stream's retry-stable X-Webhook-Id](https://getstream.io/docs/platform/webhooks/),
+then a top-level `event_id` or `id`. Without an ID, it hashes the event type, call or
+channel CID, creation timestamp and message ID when available. If the CID or
+timestamp is missing, it hashes the parsed payload instead.
+
+The `webhook_events` table stores only `event_id` (primary key) and `created_at`.
+An atomic insert with `ON CONFLICT DO NOTHING RETURNING` admits one handler.
+Concurrent and later duplicates receive HTTP 200 with `{"status":"duplicate"}`.
+The handler stores separate claims for Chat user upserts, Ask AI replies,
+summary dispatches and call termination. Each key uses the prefix `effect:`
+followed by a JSON array of the delivery ID and action name. A rejected action
+releases its own claim. Exceptions and non-2xx responses release the delivery
+claim while preserving successful actions. A retry may repeat preparation
+such as generating a reply, but skips an already successful send.
+Failed agent setup also restores
+the previous meeting state if that activation is still current.
+
+A process crash can leave a claim behind. Check downstream activity before
+manually removing a stale claim for replay. External actions cannot be rolled
+back if a provider accepts a request but its response is lost. The route also
+passes the delivery ID to Inngest to help deduplicate summary requests.
+
 ### Important signature configuration constraint
 
 The route verifies **every** event with the Video server client, including `message.new`; it does not select a verifier based on the event type or call `streamChat` to verify Chat signatures. Consequently, a Chat webhook signed with a different app secret will fail this route's signature check. Configure credentials/webhooks so the signature is compatible with `STREAM_VIDEO_SECRET_KEY`, or update the application to support separate verification before using distinct Video and Chat webhook secrets. The current handler also only requires the `x-api-key` header to be present; it does not compare its value explicitly.

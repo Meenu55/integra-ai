@@ -11,10 +11,12 @@ Integra.AI is an AI-powered video meeting platform. It combines real-time video 
 - [Finding an issue](#finding-an-issue)
 - [Set up the project](#set-up-the-project)
 - [Project Architecture and Module Layout](#project-architecture-and-module-layout)
+- [URL Filtering and Pagination](docs/filtering-and-pagination.md)
 - [Stream Webhook & Local Tunneling Setup](#stream-webhook--local-tunneling-setup)
 - [Meeting Event and Summary Processing Lifecycle](#meeting-event-and-summary-processing-lifecycle)
 - [Inngest Background Event Processing and Summarizer Workflow](docs/inngest-workflows.md)
 - [Agent templates, avatars, and meeting states](docs/agents-and-meeting-states.md)
+- [URL Filtering and Pagination](docs/filtering-and-pagination.md) — URL query state, server prefetching, client synchronization, and list pagination.
 - [Development guidelines](#development-guidelines)
 - [Working on an issue](#working-on-an-issue)
 - [Commit and pull request guidelines](#commit-and-pull-request-guidelines)
@@ -54,8 +56,12 @@ If an issue is already assigned, actively being worked on, or has an open pull r
 1. Browse the [open issues](https://github.com/srnsksyp/integra-ai/issues).
 2. Look for issues that match your skills and available time.
 3. Read the full description, acceptance criteria, and discussion.
-4. Comment on the issue to express interest and briefly explain your proposed approach.
-5. Wait for maintainer confirmation or assignment before beginning substantial work.
+4. Read and follow the repository contribution guidelines.
+5. Join the official community using the invitation posted on the issue.
+6. Comment `/claim` and wait for the bot to assign the issue.
+7. Begin work only after the issue is assigned to you. Only one contributor can claim each issue.
+
+Use `/claim-status` on an issue to see its current assignee. If you need to release an issue assigned to you, comment `/unclaim`.
 
 If you find a bug that has not been reported, first search existing issues. If it is new, open an issue with clear reproduction steps, expected behaviour, actual behaviour, and relevant screenshots or logs (after removing secrets and personal data).
 
@@ -361,7 +367,7 @@ streamVideo.video.connectOpenAi(...)
              |
              v
 realtimeClient.updateSession(...)
-  - supplies the agent's stored instructions
+  - combines saved agent instructions with the meeting name and optional agenda
              |
              v
 The AI agent participates in the Stream call
@@ -379,7 +385,7 @@ The implementation is in `src/app/api/webhook/route.ts`:
 4. **Resolve the configured agent.** It looks up the agent referenced by the meeting's `agentId`. If the agent does not exist, the handler returns HTTP 404.
 5. **Create the Stream call reference.** The handler uses `streamVideo.video.call("default", meetingId)`.
 6. **Connect the Realtime agent.** It calls `streamVideo.video.connectOpenAi` with the call, the server-side `OPENAI_API_KEY`, and `existingAgent.id` as `agentUserId`.
-7. **Bind the agent instructions.** It calls `realtimeClient.updateSession({ instructions: existingAgent.instructions })`. The saved instructions therefore configure the Realtime session when the agent is connected.
+7. **Bind the agent instructions.** The webhook passes the result of `buildMeetingAgentInstructions(existingAgent.instructions, existingMeeting.name, existingMeeting.agenda)` to `realtimeClient.updateSession` as `instructions`.
 
 The `agentUserId` is the configured agent's ID used as the agent participant identity in the Stream integration. It is not the meeting ID or the human caller's ID. The meeting ID identifies the call; the agent ID identifies the agent participant.
 
@@ -387,7 +393,7 @@ The `agentUserId` is the configured agent's ID used as the agent participant ide
 
 An agent's saved `instructions` define the role and behavior supplied to its Realtime session. For example, instructions can describe the agent's purpose, conversational style, responsibilities, and boundaries.
 
-The webhook loads these instructions from the agent associated with the meeting and passes them to `updateSession`. This keeps the session's agent configuration on the server rather than trusting instructions supplied by the browser.
+The server keeps the agent's role separate from user-supplied meeting context. See [Meeting agendas and AI prompts](docs/meeting-agenda-and-prompts.md) before changing how the webhook builds instructions.
 
 The current handler does not explicitly validate that the instruction string is non-empty before calling `updateSession`. A missing agent produces HTTP 404, but empty or malformed instructions are not handled by a dedicated validation branch in this code. If stricter behavior is required, validate the agent configuration before starting the Realtime connection.
 
@@ -491,6 +497,8 @@ Please keep contributions consistent with the existing codebase.
 Do not add a new dependency unless it is needed. Explain why it is necessary in the pull request.
 
 ## Working on an issue
+
+Before starting, make sure the issue is assigned to you through the `/claim` process above. Pull requests must reference the issue you claimed, and all linked issues must be claimed by the pull request author.
 
 Create a descriptive branch from the latest `main` branch:
 
@@ -665,7 +673,7 @@ Integra.AI is built and maintained by volunteers. We value quality over quantity
 ### Issues
 
 - Search existing issues first, and describe a real problem with steps to reproduce it.
-- Claim one issue at a time and wait for assignment before starting. Maintainers assign in the order people asked.
+- Claim one issue at a time with `/claim` and wait for automatic assignment before starting.
 - Maintainers may close issues that are duplicates, have no real problem behind them, or were opened to farm points.
 
 ### Pull request checklist

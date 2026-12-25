@@ -1,3 +1,4 @@
+import { assertAgentChangeAllowed, meetingUpdateFields } from "@/lib/update-fields";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
@@ -314,7 +315,7 @@ export const meetingsRouter = createTRPCRouter({
     .input(meetingsUpdateSchema)
     .mutation(async ({ ctx, input }) => {
       const [existingMeeting] = await db
-        .select({ id: meetings.id, agentId: meetings.agentId })
+        .select({ id: meetings.id, agentId: meetings.agentId, status: meetings.status })
         .from(meetings)
         .where(
           and(eq(meetings.id, input.id), eq(meetings.userId, ctx.auth.user.id))
@@ -328,6 +329,7 @@ export const meetingsRouter = createTRPCRouter({
       }
 
       const agentChanged = input.agentId !== existingMeeting.agentId;
+      assertAgentChangeAllowed(agentChanged, existingMeeting.status);
       if (agentChanged) {
         const [ownedAgent] = await db
           .select({ id: agents.id })
@@ -349,16 +351,13 @@ export const meetingsRouter = createTRPCRouter({
 
       const [updatedMeeting] = await db
         .update(meetings)
-        .set({
-          ...input,
-          ...(input.agenda === undefined
-            ? {}
-            : { agenda: input.agenda?.trim() ? input.agenda : null }),
-        })
+        .set(meetingUpdateFields(input, agentChanged))
         .where(
           and(
             eq(meetings.id, input.id),
             eq(meetings.userId, ctx.auth.user.id),
+            // Recheck status at write time to guard concurrent lifecycle transitions.
+            agentChanged ? eq(meetings.status, MeetingStatus.Upcoming) : undefined,
             agentChanged
               ? exists(
                   db
@@ -377,6 +376,17 @@ export const meetingsRouter = createTRPCRouter({
         .returning();
 
       if (!updatedMeeting) {
+        const [currentMeeting] = await db
+          .select({ status: meetings.status })
+          .from(meetings)
+          .where(
+            and(eq(meetings.id, input.id), eq(meetings.userId, ctx.auth.user.id))
+          );
+
+        if (!currentMeeting) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+        }
+        assertAgentChangeAllowed(agentChanged, currentMeeting.status);
         throw new TRPCError({
           code: "NOT_FOUND",
           message: agentChanged ? "Agent not found" : "Meeting not found",

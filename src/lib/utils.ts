@@ -13,3 +13,19 @@ export function formatDuration(seconds: number) {
     units: ["h", "m", "s"],
   });
 }
+
+/** Formats meeting history duration, returning "No duration" for missing or non-positive values. */
+export function formatMeetingDuration(
+  duration: number | string | null | undefined
+): string {
+  if (duration == null) {
+    return "No duration";
+  }
+
+  const parsedDuration = Number(duration);
+  if (!Number.isFinite(parsedDuration) || parsedDuration <= 0) {
+    return "No duration";
+  }
+
+  return formatDuration(parsedDuration);
+}

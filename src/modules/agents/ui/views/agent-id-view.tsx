@@ -24,7 +24,7 @@ import { DataTable } from "@/components/data-table";
 import { DataPagination } from "@/components/data-pagination";
 import { EmptyState } from "@/components/empty-state";
 import { Input } from "@/components/ui/input";
-import { formatDuration } from "@/lib/utils";
+import { formatDuration, formatMeetingDuration } from "@/lib/utils";
 
 import { UpdateAgentDialog } from "../components/update-agent-dialog";
 import { AgentIdViewHeader } from "../components/agent-id-view-header";
@@ -117,9 +117,7 @@ export const AgentIdView = ({ agentId }: Props) => {
         cell: ({ row }) => (
           <Badge variant="outline" className="flex w-fit items-center gap-x-2">
             <ClockFadingIcon className="size-4 text-blue-700" />
-            {row.original.duration != null
-              ? formatDuration(row.original.duration)
-              : "No duration"}
+            {formatMeetingDuration(row.original.duration)}
           </Badge>
         ),
       },
@@ -132,8 +130,8 @@ export const AgentIdView = ({ agentId }: Props) => {
       onSuccess: async () => {
         await Promise.all([
           queryClient.invalidateQueries(trpc.agents.getMany.pathFilter()),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
           queryClient.invalidateQueries(trpc.meetings.pathFilter()),
-          queryClient.invalidateQueries(trpc.dashboard.pathFilter()),
         ]);
         router.push("/agents");
       },
@@ -145,7 +143,7 @@ export const AgentIdView = ({ agentId }: Props) => {
 
   const [RemoveConfirmation, confirmRemove] = useConfirm(
     "Are you sure?",
-    `This permanently deletes the agent. Associated meetings, summaries, and transcripts will be kept. Assign another agent to start upcoming meetings or use Ask AI. Agents with active or processing meetings cannot be deleted.`
+    `This permanently deletes the agent. We will keep all associated meetings (${data.meetingCount}), including summaries, transcripts, and recordings. Select another agent to start upcoming meetings or use Ask AI. You cannot delete an agent with active or processing meetings.`
   );
 
   const handleRemoveAgent = async () => {

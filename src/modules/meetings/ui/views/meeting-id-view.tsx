@@ -50,10 +50,16 @@ export const MeetingIdView = ({ meetingId }: Props) => {
 
   const removeMeeting = useMutation(
     trpc.meetings.remove.mutationOptions({
-      onSuccess: () => {
-        queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({}));
+      onSuccess: async () => {
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
+        ]);
         // Todo: Invalidate free tier usage
         router.push("/meetings");
+      },
+      onError: (error) => {
+        toast.error(error.message);
       },
     })
   );
@@ -67,6 +73,7 @@ export const MeetingIdView = ({ meetingId }: Props) => {
             trpc.meetings.getOne.queryOptions({ id: meetingId })
           ),
           queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
         ]);
       },
       onError: (error) => {
