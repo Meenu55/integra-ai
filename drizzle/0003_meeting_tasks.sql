@@ -78,3 +78,35 @@ FOR EACH ROW EXECUTE FUNCTION audit_meeting_task_update();
 
 -- Trigger only knows the stored changed_by; the API must bind it to the authenticated user.
 -- Do not grant direct client table write access in future RLS configurations.
+
+
+-- Accept a suggestion and create its task atomically. Replays cannot create a second task.
+CREATE OR REPLACE FUNCTION accept_meeting_task_suggestion(
+  p_id text, p_actor text, p_title text, p_description text,
+  p_priority meeting_task_priority, p_due_at timestamp, p_assignee text
+) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  v_row meeting_task_suggestions%ROWTYPE;
+  v_task_id text;
+BEGIN
+  SELECT s.* INTO v_row FROM meeting_task_suggestions s
+  INNER JOIN meetings m ON m.id = s.meeting_id AND m.user_id = p_actor
+  WHERE s.id = p_id AND s.owner_id = p_actor FOR UPDATE OF s;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Suggestion not found or access denied'; END IF;
+  IF v_row.status <> 'pending' THEN RAISE EXCEPTION 'Suggestion has already been resolved'; END IF;
+  IF p_assignee IS NOT NULL AND p_assignee <> p_actor THEN
+    RAISE EXCEPTION 'Only self-assignment is available in personal mode';
+  END IF;
+  IF trim(p_title) = '' OR length(p_title) > 240 THEN
+    RAISE EXCEPTION 'Invalid title';
+  END IF;
+  v_task_id := md5(random()::text || clock_timestamp()::text);
+  INSERT INTO meeting_tasks (id, meeting_id, owner_id, assignee_id, suggestion_id,
+    title, description, status, priority, due_at, changed_by)
+  VALUES (v_task_id, v_row.meeting_id, p_actor, p_assignee, v_row.id,
+    p_title, p_description, 'open', p_priority, p_due_at, p_actor);
+  UPDATE meeting_task_suggestions SET status = 'accepted', updated_at = now()
+  WHERE id = v_row.id;
+  RETURN v_task_id;
+END;
+$$;
