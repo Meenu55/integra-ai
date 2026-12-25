@@ -31,7 +31,9 @@ import {
 import { MeetingStatus, StreamTranscriptItem } from "../types";
 import { meetingsInsertSchema, meetingsUpdateSchema } from "../schemas";
 import { streamChat } from "@/lib/stream-chat";
+import { fetchTranscriptText, parseTranscript, TranscriptError } from "./fetch-transcript";
 import { withRegularStreamRole } from "./stream-user";
+import { toTranscriptTRPCError } from "./transcript-trpc-error";
 import { inngest } from "@/inngest/client";
 import { SUMMARY_FAILURE_MESSAGE } from "@/inngest/functions";
 
@@ -118,46 +120,19 @@ export const meetingsRouter = createTRPCRouter({
         return [];
       }
 
-      let response: Response;
-      try {
-        response = await fetch(existingMeeting.transcriptUrl, {
-          signal: AbortSignal.timeout(10_000),
-        });
-      } catch (error) {
-        throw new TRPCError({
-          code:
-            error instanceof Error && error.name === "TimeoutError"
-              ? "GATEWAY_TIMEOUT"
-              : "SERVICE_UNAVAILABLE",
-          message: "Unable to retrieve the transcript. Please try again.",
-        });
-      }
-
-      if (!response.ok) {
-        throw new TRPCError({
-          code: "BAD_GATEWAY",
-          message: "Unable to retrieve the transcript. Please try again.",
-        });
-      }
-
       let transcript: StreamTranscriptItem[];
       try {
-        const text = await response.text();
-        transcript = text
-          .split(/\r?\n/)
-          .filter((line) => line.trim().length > 0)
-          .map((line) => JSON.parse(line) as StreamTranscriptItem);
+        transcript = parseTranscript(
+          await fetchTranscriptText(existingMeeting.transcriptUrl, {
+            timeoutMs: 10_000,
+          })
+        );
       } catch (error) {
-        throw new TRPCError({
-          code:
-            error instanceof Error && error.name === "TimeoutError"
-              ? "GATEWAY_TIMEOUT"
-              : "BAD_GATEWAY",
-          message:
-            error instanceof Error && error.name === "TimeoutError"
-              ? "The transcript request timed out. Please try again."
-              : "The transcript could not be read. Please try again.",
-        });
+        // An empty file means nobody spoke, which the UI already handles.
+        if (error instanceof TranscriptError && error.code === "EMPTY") {
+          return [];
+        }
+        throw toTranscriptTRPCError(error);
       }
 
       const speakerIds = [

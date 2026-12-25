@@ -16,13 +16,15 @@ returns an empty array; the UI renders “No transcript is available for this
 meeting.” This is distinct from a query error, which renders an error message
 and a Retry button.
 
-When a URL exists, the procedure fetches it with `AbortSignal.timeout(10_000)`.
+When a URL exists, the procedure downloads it with `fetchTranscriptText` from
+`src/modules/meetings/server/fetch-transcript.ts`, with a 10 second timeout for
+the whole download and a 2 MiB limit (`MAX_TRANSCRIPT_BYTES`). A larger file is
+rejected with `PAYLOAD_TOO_LARGE`; it is never truncated.
 Non-2xx responses and fetch failures become tRPC errors. A timeout is reported
 as a gateway timeout; other fetch failures are reported as service unavailable.
 The response body is treated as JSONL: it is split on CRLF or LF, blank lines
 are discarded, and each remaining line is parsed as one transcript item. A
-parse or body-read failure becomes a bad-gateway error (or a gateway timeout if
-the thrown error is a `TimeoutError`).
+parse failure becomes a bad-gateway error. An empty file returns an empty array.
 
 The procedure collects distinct `speaker_id` values and looks them up in both
 the `user` and `agents` tables. User records keep their stored image when one
