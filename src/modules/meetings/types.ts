@@ -5,6 +5,10 @@ import type { AppRouter } from "@/trpc/routers/_app";
 export type MeetingGetMany =
   inferRouterOutputs<AppRouter>["meetings"]["getMany"]["items"];
 export type MeetingGetOne = inferRouterOutputs<AppRouter>["meetings"]["getOne"];
+export type DecisionItem =
+  inferRouterOutputs<AppRouter>["meetings"]["getDecisionItems"][number];
+export type OpenDecisionItem =
+  inferRouterOutputs<AppRouter>["meetings"]["getOpenDecisionItems"][number];
 
 export enum MeetingStatus {
   Upcoming = "upcoming",
