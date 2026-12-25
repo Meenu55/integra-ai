@@ -94,12 +94,13 @@ flowchart TD
 
 1. **`fetch-transcript` (`step.run`):**
    - Fetches `event.data.transcriptUrl`.
-   - Throws `Transcript fetch failed with status <status>` if `!result.ok`.
-   - Reads the response text and throws `Transcript response was empty` if `text.trim()` is empty.
+   - Uses `fetchTranscriptText` with a 30 second timeout for the whole download and a 2 MiB limit (`MAX_TRANSCRIPT_BYTES`), which keeps each step's output below Inngest's 4 MiB limit.
+   - Throws `Transcript fetch failed with status <status>` for a non-2xx response and `Transcript response was empty` for an empty file. These, timeouts, and network failures are retried by Inngest.
+   - An oversized file throws `NonRetriableError`, so the run fails at once and `onFailure` marks the meeting as failed.
 2. **`parse-transcript` (`step.run`):**
-   - Parses the raw text with `JSONL.parse<StreamTranscriptItem>(response)` from `jsonl-parse-stringify`.
+   - Parses the raw text with `parseTranscript` from `src/modules/meetings/server/fetch-transcript.ts`.
    - Each [`StreamTranscriptItem`](../src/modules/meetings/types.ts) includes `speaker_id`, `type`, `text`, `start_ts`, and `stop_ts`.
-   - Throws `Transcript contained no entries` if the parsed array is empty.
+   - Throws `NonRetriableError` if any line is not a JSON object.
 3. **`add-speakers` (`step.run`):**
    - Collects unique `speaker_id` values from the transcript entries.
    - Queries both the `user` and `agents` tables ([`src/db/schema.ts`](../src/db/schema.ts)) using `inArray(..., speakerIds)`.
