@@ -39,10 +39,12 @@ export const Transcript = ({
 }: Props) => {
   const trpc = useTRPC();
 
-  const { data, isPending, isError, refetch, isRefetching } =
+  const { data, error, isPending, isError, refetch, isRefetching } =
     useQuery(
       trpc.meetings.getTranscript.queryOptions({ id: meetingId })
     );
+  // Asking again cannot help here, so this error has no Retry button.
+  const isTooLarge = error?.data?.code === "PAYLOAD_TOO_LARGE";
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSpeakerId, setSelectedSpeakerId] = useState(ALL_SPEAKERS);
@@ -253,22 +255,26 @@ export const Transcript = ({
               className="flex flex-col items-start gap-3 rounded-md border p-4"
             >
               <p className="text-sm text-muted-foreground">
-                We couldn’t load this transcript. Please try again.
+                {isTooLarge
+                  ? error?.message
+                  : "We couldn’t load this transcript. Please try again."}
               </p>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => refetch()}
-                disabled={isRefetching}
-              >
-                <RefreshCw
-                  className="mr-2 size-4"
-                  aria-hidden="true"
-                />
-                {isRefetching ? "Retrying…" : "Retry"}
-              </Button>
+              {!isTooLarge && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => refetch()}
+                  disabled={isRefetching}
+                >
+                  <RefreshCw
+                    className="mr-2 size-4"
+                    aria-hidden="true"
+                  />
+                  {isRefetching ? "Retrying…" : "Retry"}
+                </Button>
+              )}
             </div>
           )}
 

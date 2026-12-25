@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import JSONL from "jsonl-parse-stringify";
 import { and, eq, inArray, not } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { ChatCompletionMessageParam } from "openai/resources/index.mjs";
@@ -21,7 +20,7 @@ import { inngest } from "@/inngest/client";
 import { generateAvatarUri } from "@/lib/avatar";
 import { streamChat } from "@/lib/stream-chat";
 import { shouldEndCallAfterParticipantLeft } from "@/modules/call/server/participant-left";
-import type { StreamTranscriptItem } from "@/modules/meetings/types";
+import { fetchTranscriptText, parseTranscript } from "@/modules/meetings/server/fetch-transcript";
 import { buildMeetingAgentInstructions } from "@/modules/meetings/utils/build-meeting-agent-instructions";
 
 const openaiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
@@ -33,14 +32,11 @@ async function loadTranscriptContext(transcriptUrl: string | null) {
   if (!transcriptUrl) return null;
 
   try {
-    const response = await fetch(transcriptUrl, {
-      signal: AbortSignal.timeout(TRANSCRIPT_REQUEST_TIMEOUT_MS),
-    });
-
-    if (!response.ok) return null;
-
-    const transcript = JSONL.parse<StreamTranscriptItem>(await response.text());
-    if (!Array.isArray(transcript) || transcript.length === 0) return null;
+    const transcript = parseTranscript(
+      await fetchTranscriptText(transcriptUrl, {
+        timeoutMs: TRANSCRIPT_REQUEST_TIMEOUT_MS,
+      })
+    );
 
     const speakerIds = [...new Set(transcript.map((item) => item.speaker_id).filter(Boolean))];
     const [users, agentSpeakers] = await Promise.all([
@@ -72,8 +68,11 @@ async function loadTranscriptContext(transcriptUrl: string | null) {
     }
 
     return context.trim() || null;
-  } catch {
+  } catch (error) {
     // Retrieval and parsing failures should not interrupt summary-based Ask AI.
+    console.warn("Ask AI is answering without the transcript", {
+      error: error instanceof Error ? error.message : String(error),
+    });
     return null;
   }
 }

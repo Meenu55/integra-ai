@@ -77,6 +77,7 @@ export const dashboardRouter = createTRPCRouter({
           name: meetings.name,
           status: meetings.status,
           createdAt: meetings.createdAt,
+          scheduledAt: meetings.scheduledAt,
           agentName: agents.name,
         })
         .from(meetings)

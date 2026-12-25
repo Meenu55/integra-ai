@@ -1,8 +1,10 @@
+import { nanoid } from "nanoid";
 import { assertAgentChangeAllowed, meetingUpdateFields } from "@/lib/update-fields";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -16,23 +18,44 @@ import {
 } from "drizzle-orm";
 
 import { db } from "@/db";
-import { agents, meetings, user } from "@/db/schema";
+import { agents, meetingDecisionItems, meetings, user } from "@/db/schema";
 import { streamVideo } from "@/lib/stream-video";
 import { generateAvatarUri } from "@/lib/avatar";
 import { createTRPCRouter, protectedProcedure } from "@/trpc/init";
-import {
-  DEFAULT_PAGE,
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-  MIN_PAGE_SIZE,
-} from "@/constants";
 
 import { MeetingStatus, StreamTranscriptItem } from "../types";
-import { meetingsInsertSchema, meetingsUpdateSchema } from "../schemas";
+import {
+  meetingsGetManySchema,
+  meetingsInsertSchema,
+  meetingsUpdateSchema,
+} from "../schemas";
 import { streamChat } from "@/lib/stream-chat";
+import { fetchTranscriptText, parseTranscript, TranscriptError } from "./fetch-transcript";
 import { withRegularStreamRole } from "./stream-user";
+import { toTranscriptTRPCError } from "./transcript-trpc-error";
 import { inngest } from "@/inngest/client";
 import { SUMMARY_FAILURE_MESSAGE } from "@/inngest/functions";
+import {
+  buildDecisionItemUpdate,
+  DECISION_ITEM_STATUSES,
+  DECISION_ITEM_TYPES,
+} from "./decision-items";
+
+const decisionItemSelection = {
+  ...getTableColumns(meetingDecisionItems),
+  owner: {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    image: user.image,
+  },
+};
+
+const isUniqueViolation = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error as { code?: unknown }).code === "23505";
 
 export const meetingsRouter = createTRPCRouter({
   retrySummaryProcessing: protectedProcedure
@@ -117,46 +140,19 @@ export const meetingsRouter = createTRPCRouter({
         return [];
       }
 
-      let response: Response;
-      try {
-        response = await fetch(existingMeeting.transcriptUrl, {
-          signal: AbortSignal.timeout(10_000),
-        });
-      } catch (error) {
-        throw new TRPCError({
-          code:
-            error instanceof Error && error.name === "TimeoutError"
-              ? "GATEWAY_TIMEOUT"
-              : "SERVICE_UNAVAILABLE",
-          message: "Unable to retrieve the transcript. Please try again.",
-        });
-      }
-
-      if (!response.ok) {
-        throw new TRPCError({
-          code: "BAD_GATEWAY",
-          message: "Unable to retrieve the transcript. Please try again.",
-        });
-      }
-
       let transcript: StreamTranscriptItem[];
       try {
-        const text = await response.text();
-        transcript = text
-          .split(/\r?\n/)
-          .filter((line) => line.trim().length > 0)
-          .map((line) => JSON.parse(line) as StreamTranscriptItem);
+        transcript = parseTranscript(
+          await fetchTranscriptText(existingMeeting.transcriptUrl, {
+            timeoutMs: 10_000,
+          })
+        );
       } catch (error) {
-        throw new TRPCError({
-          code:
-            error instanceof Error && error.name === "TimeoutError"
-              ? "GATEWAY_TIMEOUT"
-              : "BAD_GATEWAY",
-          message:
-            error instanceof Error && error.name === "TimeoutError"
-              ? "The transcript request timed out. Please try again."
-              : "The transcript could not be read. Please try again.",
-        });
+        // An empty file means nobody spoke, which the UI already handles.
+        if (error instanceof TranscriptError && error.code === "EMPTY") {
+          return [];
+        }
+        throw toTranscriptTRPCError(error);
       }
 
       const speakerIds = [
@@ -220,6 +216,223 @@ export const meetingsRouter = createTRPCRouter({
       });
 
       return transcriptWithSpeakers;
+    }),
+  getDecisionItems: protectedProcedure
+    .input(
+      z.object({
+        meetingId: z.string().min(1),
+        type: z.enum(DECISION_ITEM_TYPES).nullish(),
+        status: z.enum(DECISION_ITEM_STATUSES).nullish(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const [existingMeeting] = await db
+        .select({ id: meetings.id })
+        .from(meetings)
+        .where(
+          and(
+            eq(meetings.id, input.meetingId),
+            eq(meetings.userId, ctx.auth.user.id)
+          )
+        );
+
+      if (!existingMeeting) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+      }
+
+      return db
+        .select(decisionItemSelection)
+        .from(meetingDecisionItems)
+        .leftJoin(user, eq(meetingDecisionItems.ownerUserId, user.id))
+        .where(
+          and(
+            eq(meetingDecisionItems.meetingId, input.meetingId),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id),
+            input.type ? eq(meetingDecisionItems.type, input.type) : undefined,
+            input.status
+              ? eq(meetingDecisionItems.status, input.status)
+              : undefined
+          )
+        )
+        .orderBy(
+          desc(meetingDecisionItems.createdAt),
+          desc(meetingDecisionItems.id)
+        );
+    }),
+  getOpenDecisionItems: protectedProcedure
+    .input(
+      z.object({
+        type: z.enum(DECISION_ITEM_TYPES).nullish(),
+        status: z.enum(DECISION_ITEM_STATUSES).nullish(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      // Account-wide register: by default everything still needing review
+      // or an answer (suggested and open), across all of the user's meetings.
+      return db
+        .select({
+          ...decisionItemSelection,
+          meetingName: meetings.name,
+        })
+        .from(meetingDecisionItems)
+        .innerJoin(meetings, eq(meetingDecisionItems.meetingId, meetings.id))
+        .leftJoin(user, eq(meetingDecisionItems.ownerUserId, user.id))
+        .where(
+          and(
+            eq(meetingDecisionItems.userId, ctx.auth.user.id),
+            eq(meetings.userId, ctx.auth.user.id),
+            input.type ? eq(meetingDecisionItems.type, input.type) : undefined,
+            input.status
+              ? eq(meetingDecisionItems.status, input.status)
+              : inArray(meetingDecisionItems.status, ["suggested", "open"])
+          )
+        )
+        .orderBy(
+          desc(meetingDecisionItems.createdAt),
+          desc(meetingDecisionItems.id)
+        )
+        .limit(200);
+    }),
+  updateDecisionItem: protectedProcedure
+    .input(
+      z.object({
+        id: z.string().min(1),
+        type: z.enum(DECISION_ITEM_TYPES).optional(),
+        text: z.string().trim().min(1).max(500).optional(),
+        status: z.enum(DECISION_ITEM_STATUSES).optional(),
+        ownerName: z.string().trim().max(120).nullable().optional(),
+        // Only the signed-in user can be linked manually; extraction links
+        // other workspace members who took part in the meeting.
+        assignToMe: z.boolean().optional(),
+        clearOwner: z.boolean().optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const [existingItem] = await db
+        .select()
+        .from(meetingDecisionItems)
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        );
+
+      if (!existingItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+
+      const fields = buildDecisionItemUpdate(existingItem, {
+        type: input.type,
+        text: input.text,
+        status: input.status,
+        ownerName: input.clearOwner
+          ? null
+          : input.assignToMe
+            ? ctx.auth.user.name
+            : input.ownerName,
+        ownerUserId: input.clearOwner
+          ? null
+          : input.assignToMe
+            ? ctx.auth.user.id
+            : undefined,
+      });
+
+      try {
+        const [updatedItem] = await db
+          .update(meetingDecisionItems)
+          .set(fields)
+          .where(
+            and(
+              eq(meetingDecisionItems.id, input.id),
+              eq(meetingDecisionItems.userId, ctx.auth.user.id)
+            )
+          )
+          .returning();
+
+        if (!updatedItem) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Decision item not found",
+          });
+        }
+        return updatedItem;
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Another item with the same text already exists in this meeting",
+          });
+        }
+        throw error;
+      }
+    }),
+  resolveDecisionItem: protectedProcedure
+    .input(z.object({ id: z.string().min(1), resolved: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const [existingItem] = await db
+        .select()
+        .from(meetingDecisionItems)
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        );
+
+      if (!existingItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+
+      const [updatedItem] = await db
+        .update(meetingDecisionItems)
+        .set(
+          buildDecisionItemUpdate(existingItem, {
+            status: input.resolved ? "resolved" : "open",
+          })
+        )
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        )
+        .returning();
+
+      if (!updatedItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+      return updatedItem;
+    }),
+  removeDecisionItem: protectedProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const [removedItem] = await db
+        .delete(meetingDecisionItems)
+        .where(
+          and(
+            eq(meetingDecisionItems.id, input.id),
+            eq(meetingDecisionItems.userId, ctx.auth.user.id)
+          )
+        )
+        .returning();
+
+      if (!removedItem) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Decision item not found",
+        });
+      }
+      return removedItem;
     }),
   generateToken: protectedProcedure.mutation(async ({ ctx }) => {
     await streamVideo.upsertUsers([
@@ -428,6 +641,9 @@ export const meetingsRouter = createTRPCRouter({
               agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as(
                 "agenda"
               ),
+              scheduledAt: sql<Date | null>`${input.scheduledAt ?? null}::timestamptz`.as(
+                "scheduled_at"
+              ),
             })
             .from(agents)
             .where(
@@ -451,8 +667,8 @@ export const meetingsRouter = createTRPCRouter({
         data: {
           created_by_id: ctx.auth.user.id,
           custom: {
-            meetingId: createdMeeting.id,
-            meetingName: createdMeeting.name,
+            meetingId,
+            meetingName: input.name,
           },
           settings_override: {
             transcription: {
@@ -468,19 +684,60 @@ export const meetingsRouter = createTRPCRouter({
         },
       });
 
-      await streamVideo.upsertUsers([
-        {
-          id: existingAgent.id,
-          name: existingAgent.name,
-          role: "user",
-          image: generateAvatarUri({
-            seed: existingAgent.name,
-            variant: "botttsNeutral",
-          }),
-        },
-      ]);
+      // Only publish the meeting after Stream has both the call and its agent.
+      try {
+        await streamVideo.upsertUsers([
+          {
+            id: existingAgent.id,
+            name: existingAgent.name,
+            role: "user",
+            image: generateAvatarUri({
+              seed: existingAgent.name,
+              variant: "botttsNeutral",
+            }),
+          },
+        ]);
 
-      return createdMeeting;
+        // Recheck ownership atomically after the network calls. Drizzle requires
+        // insert-select fields to match the table's complete column order.
+        const [createdMeeting] = await db
+          .insert(meetings)
+          .select(
+            db.select({
+              id: sql<string>`${meetingId}::text`.as("id"),
+              name: sql<string>`${input.name}::text`.as("name"),
+              agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as("agenda"),
+              userId: agents.userId,
+              agentId: agents.id,
+              status: sql`'upcoming'::meeting_status`.as("status"),
+              startedAt: sql`null::timestamp`.as("started_at"),
+              endedAt: sql`null::timestamp`.as("ended_at"),
+              transcriptUrl: sql`null::text`.as("transcript_url"),
+              recordingUrl: sql`null::text`.as("recording_url"),
+              summary: sql`null::text`.as("summary"),
+              createdAt: sql`now()`.as("created_at"),
+              updatedAt: sql`now()`.as("updated_at"),
+            })
+            .from(agents)
+            .where(and(
+              eq(agents.id, input.agentId),
+              eq(agents.userId, ctx.auth.user.id)
+            ))
+          )
+          .returning();
+
+        if (!createdMeeting) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Agent not found" });
+        }
+        return createdMeeting;
+      } catch (error) {
+        try {
+          await call.delete();
+        } catch (cleanupError) {
+          console.error("Failed to clean up Stream call", { meetingId, cleanupError });
+        }
+        throw error;
+      }
     }),
   getOne: protectedProcedure
     .input(z.object({ id: z.string() }))
@@ -510,29 +767,7 @@ export const meetingsRouter = createTRPCRouter({
     }),
 
   getMany: protectedProcedure
-    .input(
-      z.object({
-        page: z.number().default(DEFAULT_PAGE),
-        pageSize: z
-          .number()
-          .min(MIN_PAGE_SIZE)
-          .max(MAX_PAGE_SIZE)
-          .default(DEFAULT_PAGE_SIZE),
-        search: z.string().nullish(),
-        agentId: z.string().nullish(),
-        status: z
-          .enum([
-            MeetingStatus.Upcoming,
-            MeetingStatus.Active,
-            MeetingStatus.Completed,
-            MeetingStatus.Processing,
-            MeetingStatus.Cancelled,
-          ])
-          .nullish(),
-        from: z.union([z.string().datetime(), z.literal("")]).nullish(),
-        to: z.union([z.string().datetime(), z.literal("")]).nullish(),
-      })
-    )
+    .input(meetingsGetManySchema)
     .query(async ({ ctx, input }) => {
       const { search, page, pageSize, status, agentId, from, to } = input;
 
@@ -556,7 +791,15 @@ export const meetingsRouter = createTRPCRouter({
         .from(meetings)
         .leftJoin(agents, eq(meetings.agentId, agents.id))
         .where(conditions)
-        .orderBy(desc(meetings.createdAt), desc(meetings.id))
+        .orderBy(
+          sql`case when ${meetings.status} = 'upcoming' then 0 else 1 end`,
+          sql`case when ${meetings.status} = 'upcoming' and ${meetings.scheduledAt} is null then 1 else 0 end`,
+          asc(
+            sql`case when ${meetings.status} = 'upcoming' then ${meetings.scheduledAt} end`
+          ),
+          desc(meetings.createdAt),
+          desc(meetings.id)
+        )
         .limit(pageSize)
         .offset((page - 1) * pageSize);
 

@@ -52,3 +52,66 @@ describe("meeting agenda validation", () => {
     );
   });
 });
+
+describe("meeting scheduled time validation", () => {
+  const meeting = { name: "Planning meeting", agentId: "agent-123" };
+
+  it("accepts omitted and null scheduled times for backward compatibility", () => {
+    assert.strictEqual(meetingsInsertSchema.safeParse(meeting).success, true);
+    assert.strictEqual(
+      meetingsInsertSchema.safeParse({ ...meeting, scheduledAt: null }).success,
+      true
+    );
+    assert.strictEqual(
+      meetingsUpdateSchema.safeParse({
+        ...meeting,
+        id: "meeting-123",
+        scheduledAt: null,
+      }).success,
+      true
+    );
+    assert.strictEqual(
+      meetingsUpdateSchema.safeParse({ ...meeting, id: "meeting-123" }).success,
+      true
+    );
+  });
+
+  it("accepts ISO timestamps and rejects invalid scheduled times", () => {
+    assert.strictEqual(
+      meetingsInsertSchema.safeParse({
+        ...meeting,
+        scheduledAt: "2026-10-31T23:45:00.000Z",
+      }).success,
+      true
+    );
+    assert.strictEqual(
+      meetingsInsertSchema.safeParse({
+        ...meeting,
+        scheduledAt: "2026-10-31T23:45:00+05:30",
+      }).success,
+      true
+    );
+    assert.strictEqual(
+      meetingsUpdateSchema.safeParse({
+        ...meeting,
+        id: "meeting-123",
+        scheduledAt: "not-a-date",
+      }).success,
+      false
+    );
+    assert.strictEqual(
+      meetingsInsertSchema.safeParse({
+        ...meeting,
+        scheduledAt: "2026-02-31T23:45:00.000Z",
+      }).success,
+      false
+    );
+    assert.strictEqual(
+      meetingsInsertSchema.safeParse({
+        ...meeting,
+        scheduledAt: "0000-01-01T23:45:00.000Z",
+      }).success,
+      false
+    );
+  });
+});

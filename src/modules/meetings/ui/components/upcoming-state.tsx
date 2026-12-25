@@ -3,10 +3,15 @@ import { VideoIcon, BanIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
+import { AddToCalendarButton } from "./add-to-calendar-button";
+import { MeetingScheduleDisplay } from "./meeting-schedule-display";
 
 interface Props {
   hasAgent: boolean;
   meetingId: string;
+  meetingName: string;
+  agenda: string | null;
+  scheduledAt: Date | null;
   onCancelMeeting: () => void;
   isCancelling: boolean;
 }
@@ -14,6 +19,9 @@ interface Props {
 export const UpcomingState = ({
   hasAgent,
   meetingId,
+  meetingName,
+  agenda,
+  scheduledAt,
   onCancelMeeting,
   isCancelling,
 }: Props) => {

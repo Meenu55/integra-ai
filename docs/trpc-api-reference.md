@@ -155,8 +155,8 @@ number has a Zod integer constraint. `search`, `agentId`, and `status` are
 nullable/optional filters. Empty `search` and `agentId` values also skip their
 filters because the procedure checks them for truthiness. `from` and `to`
 accept a Zod datetime string, an empty string, `null`, or omission; empty and
-null values skip the filter. No cross-field validation checks that `from`
-precedes `to`.
+null values skip the filter. When both are set, `from` must be before or equal
+to `to`; a reversed range is rejected with `BAD_REQUEST`.
 
 For `meetings.getTranscript`, each returned item retains the parsed Stream
 transcript fields (`speaker_id`, `type`, `text`, `start_ts`, `stop_ts`) and
@@ -231,9 +231,10 @@ errors.
 | `BAD_REQUEST` | `meetings.cancel`: meeting status is not `upcoming` (message distinguishes already-cancelled from other statuses). `meetings.retrySummaryProcessing`: meeting is already completed, or it lacks the failure marker or transcript URL required for retry. | `meetings.cancel`, `meetings.retrySummaryProcessing`. |
 | `CONFLICT` | `meetings.cancel`: guarded update finds the meeting is no longer upcoming. `meetings.retrySummaryProcessing`: processing is already in progress, or the atomic claim does not return a row. | `meetings.cancel`, `meetings.retrySummaryProcessing`. |
 | `INTERNAL_SERVER_ERROR` | Dispatching the retry event to Inngest fails and the compensating database update does not itself throw. The procedure attempts to restore the failed state, logs the dispatch failure, then throws `Unable to retry summary processing`. | `meetings.retrySummaryProcessing`. |
-| `GATEWAY_TIMEOUT` | Transcript fetch rejects with `TimeoutError`, or transcript body reading/parsing throws a `TimeoutError`. | `meetings.getTranscript`. |
-| `SERVICE_UNAVAILABLE` | Transcript fetch rejects for a reason other than `TimeoutError`. | `meetings.getTranscript`. |
-| `BAD_GATEWAY` | Transcript URL responds with a non-OK HTTP status, or response text/JSONL parsing fails for a non-timeout reason. | `meetings.getTranscript`. |
+| `GATEWAY_TIMEOUT` | The transcript download, including its body, takes longer than 10 seconds. | `meetings.getTranscript`. |
+| `PAYLOAD_TOO_LARGE` | The transcript is larger than 2 MiB (`MAX_TRANSCRIPT_BYTES`). | `meetings.getTranscript`. |
+| `SERVICE_UNAVAILABLE` | The transcript download fails for a reason other than a timeout. | `meetings.getTranscript`. |
+| `BAD_GATEWAY` | Transcript URL responds with a non-OK HTTP status, or a line of the response is not a JSON object. | `meetings.getTranscript`. |
 
 `FORBIDDEN` is not thrown by these routers. Cross-user record access normally
 appears as `NOT_FOUND` because the database query is owner-scoped. The
@@ -258,13 +259,12 @@ The business-rule messages are also explicit in the implementation:
   database update succeeds. An error from the compensating update itself is
   not caught or remapped by the procedure.
 
-For `meetings.getTranscript`, a non-OK response and a non-timeout parse failure
+For `meetings.getTranscript`, a non-OK response and a parse failure
 both use `BAD_GATEWAY` but have different messages:
 `Unable to retrieve the transcript. Please try again.` and
 `The transcript could not be read. Please try again.` respectively. A
-fetch-level timeout uses `Unable to retrieve the transcript. Please try
-again.`; a body-read timeout uses `The transcript request timed out. Please
-try again.`.
+timeout uses `The transcript request timed out. Please try again.`, and an
+oversized file uses `This transcript is too large to display.`.
 
 ## 8. Client-side usage examples
 

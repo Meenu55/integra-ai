@@ -23,6 +23,7 @@ import { GeneratedAvatar } from "@/components/generated-avatar";
 import { DataTable } from "@/components/data-table";
 import { DataPagination } from "@/components/data-pagination";
 import { EmptyState } from "@/components/empty-state";
+import { MeetingScheduleDisplay } from "@/modules/meetings/ui/components/meeting-schedule-display";
 import { Input } from "@/components/ui/input";
 import { formatDuration, formatMeetingDuration } from "@/lib/utils";
 
@@ -105,9 +106,16 @@ export const AgentIdView = ({ agentId }: Props) => {
         header: "Date and time",
         cell: ({ row }) => (
           <span className="whitespace-nowrap">
-            {row.original.startedAt
-              ? format(row.original.startedAt, "MMM d, yyyy h:mm a")
-              : format(row.original.createdAt, "MMM d, yyyy h:mm a")}
+            {row.original.scheduledAt ? (
+              <MeetingScheduleDisplay
+                scheduledAt={row.original.scheduledAt}
+                className="items-start"
+              />
+            ) : row.original.startedAt ? (
+              format(row.original.startedAt, "MMM d, yyyy h:mm a")
+            ) : (
+              format(row.original.createdAt, "MMM d, yyyy h:mm a")
+            )}
           </span>
         ),
       },
