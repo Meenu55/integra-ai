@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { GeneratedAvatar } from "@/components/generated-avatar";
 
 import { MeetingGetMany } from "../../types";
+import { MeetingScheduleDisplay } from "./meeting-schedule-display";
 
 const statusIconMap = {
   upcoming: ClockArrowUpIcon,
@@ -60,9 +61,16 @@ export const columns: ColumnDef<MeetingGetMany[number]>[] = [
             </Link>
           </div>
           <span className="text-sm text-muted-foreground">
-            {row.original.startedAt
-              ? format(row.original.startedAt, "MMM d")
-              : ""}
+            {row.original.scheduledAt ? (
+              <MeetingScheduleDisplay
+                scheduledAt={row.original.scheduledAt}
+                className="text-xs"
+              />
+            ) : row.original.startedAt ? (
+              format(row.original.startedAt, "MMM d")
+            ) : (
+              ""
+            )}
           </span>
         </div>
       </div>

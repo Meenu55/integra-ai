@@ -4,11 +4,29 @@ export function agentUpdateFields<T extends { name: string; instructions: string
   return { name: input.name, instructions: input.instructions, voice: input.voice as T["voice"], updatedAt: now };
 }
 
-export function meetingUpdateFields(input: { name: string; agentId: string; agenda?: string | null }, agentChanged: boolean, now = new Date()) {
+export function meetingUpdateFields(
+  input: {
+    name: string;
+    agentId: string;
+    agenda?: string | null;
+    scheduledAt?: string | null;
+  },
+  agentChanged: boolean,
+  now = new Date()
+) {
   return {
     name: input.name,
     ...(agentChanged ? { agentId: input.agentId } : {}),
-    ...(input.agenda === undefined ? {} : { agenda: input.agenda?.trim() ? input.agenda : null }),
+    ...(input.agenda === undefined
+      ? {}
+      : { agenda: input.agenda?.trim() ? input.agenda : null }),
+    ...(input.scheduledAt === undefined
+      ? {}
+      : {
+          scheduledAt: input.scheduledAt
+            ? new Date(input.scheduledAt)
+            : null,
+        }),
     updatedAt: now,
   };
 }

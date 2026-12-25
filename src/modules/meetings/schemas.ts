@@ -1,14 +1,6 @@
 import { z } from "zod";
 
-import {
-  DEFAULT_PAGE,
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-  MIN_PAGE_SIZE,
-} from "@/constants";
-import { isReversedDateRange, REVERSED_DATE_RANGE_MESSAGE } from "@/lib/filters";
-
-import { MeetingStatus } from "./types";
+import { hasValidIsoCalendarDate } from "./utils/meeting-schedule";
 
 export const meetingsInsertSchema = z.object({
   name: z.string().min(1, { message: "Name is required" }),
@@ -16,6 +8,14 @@ export const meetingsInsertSchema = z.object({
   agenda: z
     .string()
     .max(4_000, { message: "Agenda must be 4,000 characters or fewer" })
+    .nullable()
+    .optional(),
+  scheduledAt: z
+    .string()
+    .datetime({ offset: true })
+    .refine(hasValidIsoCalendarDate, {
+      message: "Scheduled time must be a valid date and time",
+    })
     .nullable()
     .optional(),
 });

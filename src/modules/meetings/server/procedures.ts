@@ -4,6 +4,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -626,8 +627,42 @@ export const meetingsRouter = createTRPCRouter({
         });
       }
 
-      const meetingId = nanoid();
-      const call = streamVideo.video.call("default", meetingId);
+      // Insert from the owned agent row to make the ownership check atomic with
+      // meeting creation. A concurrent agent deletion therefore cannot pass
+      // validation and still create a meeting.
+      const [createdMeeting] = await db
+        .insert(meetings)
+        .select(
+          db
+            .select({
+              name: sql<string>`${input.name}`.as("name"),
+              userId: sql<string>`${ctx.auth.user.id}`.as("user_id"),
+              agentId: agents.id,
+              agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as(
+                "agenda"
+              ),
+              scheduledAt: sql<Date | null>`${input.scheduledAt ?? null}::timestamptz`.as(
+                "scheduled_at"
+              ),
+            })
+            .from(agents)
+            .where(
+              and(
+                eq(agents.id, input.agentId),
+                eq(agents.userId, ctx.auth.user.id)
+              )
+            )
+        )
+        .returning();
+
+      if (!createdMeeting) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Agent not found",
+        });
+      }
+
+      const call = streamVideo.video.call("default", createdMeeting.id);
       await call.create({
         data: {
           created_by_id: ctx.auth.user.id,
@@ -756,7 +791,15 @@ export const meetingsRouter = createTRPCRouter({
         .from(meetings)
         .innerJoin(agents, eq(meetings.agentId, agents.id))
         .where(conditions)
-        .orderBy(desc(meetings.createdAt), desc(meetings.id))
+        .orderBy(
+          sql`case when ${meetings.status} = 'upcoming' then 0 else 1 end`,
+          sql`case when ${meetings.status} = 'upcoming' and ${meetings.scheduledAt} is null then 1 else 0 end`,
+          asc(
+            sql`case when ${meetings.status} = 'upcoming' then ${meetings.scheduledAt} end`
+          ),
+          desc(meetings.createdAt),
+          desc(meetings.id)
+        )
         .limit(pageSize)
         .offset((page - 1) * pageSize);
 

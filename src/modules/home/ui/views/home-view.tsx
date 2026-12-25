@@ -43,6 +43,7 @@ import {
 import { ErrorState } from "@/components/error-state";
 import { LoadingState } from "@/components/loading-state";
 import { NewMeetingDialog } from "@/modules/meetings/ui/components/new-meeting-dialog";
+import { MeetingScheduleDisplay } from "@/modules/meetings/ui/components/meeting-schedule-display";
 import { useTRPC } from "@/trpc/client";
 
 const activityConfig = {
@@ -274,8 +275,17 @@ export const HomeView = ({ userName }: HomeViewProps) => {
                     <div className="min-w-0 space-y-1">
                       <p className="truncate text-sm font-medium">{meeting.name}</p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {meeting.agentName} · {formatDate(meeting.createdAt)}
+                        {meeting.agentName} ·{" "}
+                        {meeting.scheduledAt
+                          ? "Scheduled meeting"
+                          : formatDate(meeting.createdAt)}
                       </p>
+                      {meeting.scheduledAt && (
+                        <MeetingScheduleDisplay
+                          scheduledAt={meeting.scheduledAt}
+                          className="items-start"
+                        />
+                      )}
                     </div>
                     <Badge variant={statusVariant(meeting.status)} className="shrink-0 capitalize">
                       {meeting.status}

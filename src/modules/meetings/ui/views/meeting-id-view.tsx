@@ -118,6 +118,8 @@ export const MeetingIdView = ({ meetingId }: Props) => {
         <MeetingIdViewHeader
           meetingId={meetingId}
           meetingName={data.name}
+          agenda={data.agenda}
+          scheduledAt={data.scheduledAt}
           onEdit={() => setUpdateMeetingDialogOpen(true)}
           onRemove={handleRemoveMeeting}
         />
@@ -130,6 +132,9 @@ export const MeetingIdView = ({ meetingId }: Props) => {
         {isUpcoming && (
           <UpcomingState
             meetingId={meetingId}
+            meetingName={data.name}
+            agenda={data.agenda}
+            scheduledAt={data.scheduledAt}
             onCancelMeeting={handleCancelMeeting}
             isCancelling={cancelMeeting.isPending}
           />
