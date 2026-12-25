@@ -1,12 +1,15 @@
 import { and, eq, inArray } from "drizzle-orm";
-import JSONL from "jsonl-parse-stringify";
 import { createAgent, openai, TextMessage } from "@inngest/agent-kit";
 
 import { db } from "@/db";
 import { agents, meetingDecisionItems, meetings, user } from "@/db/schema";
 import { inngest } from "@/inngest/client";
+import { toSummaryStepError } from "@/inngest/summary-step-error";
 
-import { StreamTranscriptItem } from "@/modules/meetings/types";
+import {
+  fetchTranscriptText,
+  parseTranscript,
+} from "@/modules/meetings/server/fetch-transcript";
 import { buildMeetingAgentInstructions } from "@/modules/meetings/utils/build-meeting-agent-instructions";
 import {
   extractAndStoreDecisionItems,
@@ -15,6 +18,8 @@ import {
 } from "@/modules/meetings/server/decision-items";
 
 export const SUMMARY_FAILURE_MESSAGE = "Summary generation failed. Please retry.";
+
+const SUMMARY_TRANSCRIPT_TIMEOUT_MS = 30_000;
 
 const summarizerInstructions = `
         You are an expert summarizer. You write readable, concise, simple content. You are given a transcript of a meeting and you need to summarize it.
@@ -61,19 +66,21 @@ export const meetingsProcessing = inngest.createFunction(
   { event: "meetings/processing" },
   async ({ event, step }) => {
     const response = await step.run("fetch-transcript", async () => {
-      const result = await fetch(event.data.transcriptUrl);
-      if (!result.ok) {
-        throw new Error(`Transcript fetch failed with status ${result.status}`);
+      try {
+        return await fetchTranscriptText(event.data.transcriptUrl, {
+          timeoutMs: SUMMARY_TRANSCRIPT_TIMEOUT_MS,
+        });
+      } catch (error) {
+        throw toSummaryStepError(error);
       }
-      const text = await result.text();
-      if (!text.trim()) throw new Error("Transcript response was empty");
-      return text;
     });
 
     const transcript = await step.run("parse-transcript", async () => {
-      const parsed = JSONL.parse<StreamTranscriptItem>(response);
-      if (!parsed.length) throw new Error("Transcript contained no entries");
-      return parsed;
+      try {
+        return parseTranscript(response);
+      } catch (error) {
+        throw toSummaryStepError(error);
+      }
     });
 
     const transcriptWithSpeakers = await step.run("add-speakers", async () => {
@@ -154,11 +161,12 @@ export const meetingsProcessing = inngest.createFunction(
         JSON.stringify(transcriptWithSpeakers)
     );
 
+    const summaryText = (output[0] as TextMessage).content as string;
     await step.run("save-summary", async () => {
       await db
         .update(meetings)
         .set({
-          summary: (output[0] as TextMessage).content as string,
+          summary: summaryText,
           status: "completed",
         })
         .where(

@@ -28,6 +28,11 @@ const firstSection = [
     href: "/meetings",
   },
   {
+    icon: ListTodoIcon,
+    label: "Tasks",
+    href: "/tasks",
+  },
+  {
     icon: BotIcon,
     label: "Agents",
     href: "/agents",
