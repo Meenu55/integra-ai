@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
 import { db } from "@/db";
 import { meetings, meetingTaskSuggestions } from "@/db/schema";
-import { sourceKey, suggestionSchema, summaryHash } from "./task-logic";
+import { sourceKey, parseExtractedTasks, summaryHash } from "./task-logic";
 
 // AI text is never executed, used as SQL, or considered a task until a user accepts it.
 export async function extractMeetingTasks(meetingId: string, expectedSummary: string): Promise<number> {
@@ -28,10 +28,10 @@ export async function extractMeetingTasks(meetingId: string, expectedSummary: st
   });
   const raw = result.choices[0]?.message.content;
   if (!raw) throw new Error("Empty task extraction response");
-  const parsed = suggestionSchema.parse(JSON.parse(raw));
+  const suggestions = parseExtractedTasks(raw);
   const hash = summaryHash(expectedSummary);
   let count = 0;
-  for (const suggestion of parsed.tasks) {
+  for (const suggestion of suggestions) {
     // The summary must still match at persistence time, and an accepted or
     // rejected suggestion must never be reset to pending by reprocessing.
     const [current] = await db.select({ summary: meetings.summary })

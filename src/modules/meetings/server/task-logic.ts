@@ -35,3 +35,15 @@ export function canAssignToSelf(actorId: string, assigneeId: string | null | und
 export function nextCompletion(status: z.infer<typeof taskStatus>, previous: Date | null, now: Date) {
   return status === "completed" ? previous ?? now : null;
 }
+
+
+export function parseExtractedTasks(raw: string) {
+  const payload = suggestionSchema.parse(JSON.parse(raw));
+  const seen = new Set<string>();
+  return payload.tasks.filter(task => {
+    const key = sourceKey(task.title);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

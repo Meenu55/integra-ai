@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canAssignToSelf, nextCompletion, sourceKey, summaryHash, suggestionSchema, taskInput, taskStatus } from "../task-logic";
+import { canAssignToSelf, nextCompletion, sourceKey, summaryHash, suggestionSchema, parseExtractedTasks, taskInput, taskStatus } from "../task-logic";
 
 test("task lifecycle supports all required states and reopening", () => {
   assert.deepEqual(taskStatus.options, ["draft", "open", "in_progress", "blocked", "completed"]);
@@ -43,4 +43,16 @@ test("AI payload schema validates priorities and limits candidates", () => {
 test("generated task suggestions never imply an unverified assignee", () => {
   const result = suggestionSchema.parse({ tasks: [{ title: "Prepare report", priority: "high" }] });
   assert.equal("assigneeId" in result.tasks[0], false);
+});
+
+test("extraction rejects malformed JSON and invalid priorities", () => {
+  assert.throws(() => parseExtractedTasks("{not json"));
+  assert.throws(() => parseExtractedTasks('{"tasks":[{"title":"Call","priority":"critical"}]}'));
+});
+
+test("extraction filters repeated suggestions without changing original data", () => {
+  const tasks = parseExtractedTasks('{"tasks":[{"title":"  Follow up ","priority":"high"},{"title":"follow UP","priority":"medium"},{"title":"Review budget"}]}');
+  assert.equal(tasks.length, 2);
+  assert.equal(tasks[0].title, "Follow up");
+  assert.equal(tasks[1].title, "Review budget");
 });
