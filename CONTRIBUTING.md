@@ -253,6 +253,7 @@ All six events named in this guide are currently handled. Other event types have
 - If either header is missing, the route returns HTTP `400`. If signature verification fails, it returns HTTP `401` with `Invalid signature`—not HTTP `400`.
 - JSON parsing failures and event-specific missing required fields also return HTTP `400`. Meeting or agent lookups that fail in the branches that perform them return HTTP `404`.
 - The same Video verifier is used for every event, including `message.new`; the route does not use a separate Chat signature verifier. If Chat webhooks use a secret that produces a signature incompatible with `STREAM_VIDEO_SECRET_KEY`, this route rejects them with HTTP `401`.
+- Do not bypass signature verification or process an event before it succeeds. For regular-user Stream role enforcement, provisioning fields and the focused security tests, see [Security & Least-Privilege Role Provisioning](docs/stream-integration.md#security--least-privilege-role-provisioning).
 
 ### ngrok free versus static domains
 
