@@ -76,6 +76,10 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
+      - name: TypeScript diagnostics
+        continue-on-error: true
+        run: npx tsc --noEmit --pretty false
+
       # `next build` also type-checks. It already fails on main today because of
       # existing type errors, so it only warns for now instead of blocking PRs.
       # Remove `continue-on-error` once main builds cleanly.
