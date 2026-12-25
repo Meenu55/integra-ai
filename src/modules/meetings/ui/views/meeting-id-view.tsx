@@ -16,6 +16,7 @@ import { LoadingState } from "@/components/loading-state";
 
 import { MeetingIdViewHeader } from "../components/meeting-id-view-header";
 import { MeetingAgenda } from "../components/meeting-agenda";
+import { MeetingTasksBoard } from "../components/meeting-tasks-board";
 import { UpdateMeetingDialog } from "../components/update-meeting-dialog";
 import { UpcomingState } from "../components/upcoming-state";
 import { ActiveState } from "../components/active-state";
@@ -121,6 +122,7 @@ export const MeetingIdView = ({ meetingId }: Props) => {
           onRemove={handleRemoveMeeting}
         />
         <MeetingAgenda agenda={data.agenda} />
+        <MeetingTasksBoard meetingId={meetingId} />
         {isCancelled && <CancelledState />}
         {isProcessing && <ProcessingState />}
         {isCompleted && <CompletedState data={data} />}

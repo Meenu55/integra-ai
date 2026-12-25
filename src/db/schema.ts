@@ -105,3 +105,56 @@ export const webhookEvents = pgTable("webhook_events", {
   eventId: text("event_id").primaryKey(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+// Tasks are personal resources until organization membership authorization is merged.
+// An assignee is either the meeting owner or unset; no cross-user access is inferred.
+export const meetingTaskStatus = pgEnum("meeting_task_status", [
+  "draft", "open", "in_progress", "blocked", "completed",
+]);
+export const meetingTaskPriority = pgEnum("meeting_task_priority", [
+  "low", "medium", "high",
+]);
+export const meetingSuggestionStatus = pgEnum("meeting_suggestion_status", [
+  "pending", "accepted", "rejected",
+]);
+
+export const meetingTaskSuggestions = pgTable("meeting_task_suggestions", {
+  id: text("id").primaryKey().$defaultFn(() => nanoid()),
+  meetingId: text("meeting_id").notNull().references(() => meetings.id, { onDelete: "cascade" }),
+  ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  sourceKey: text("source_key").notNull(),
+  summaryHash: text("summary_hash").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  priority: meetingTaskPriority("priority").notNull().default("medium"),
+  status: meetingSuggestionStatus("status").notNull().default("pending"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const meetingTasks = pgTable("meeting_tasks", {
+  id: text("id").primaryKey().$defaultFn(() => nanoid()),
+  meetingId: text("meeting_id").notNull().references(() => meetings.id, { onDelete: "cascade" }),
+  ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
+  suggestionId: text("suggestion_id").references(() => meetingTaskSuggestions.id, { onDelete: "set null" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  status: meetingTaskStatus("status").notNull().default("open"),
+  priority: meetingTaskPriority("priority").notNull().default("medium"),
+  dueAt: timestamp("due_at"),
+  completedAt: timestamp("completed_at"),
+  changedBy: text("changed_by").notNull().references(() => user.id),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const meetingTaskAudit = pgTable("meeting_task_audit", {
+  id: text("id").primaryKey().$defaultFn(() => nanoid()),
+  taskId: text("task_id").notNull().references(() => meetingTasks.id, { onDelete: "cascade" }),
+  changedBy: text("changed_by").notNull().references(() => user.id),
+  field: text("field").notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
