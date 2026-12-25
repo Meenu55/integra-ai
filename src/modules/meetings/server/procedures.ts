@@ -1,3 +1,4 @@
+import { nanoid } from "nanoid";
 import { assertAgentChangeAllowed, meetingUpdateFields } from "@/lib/update-fields";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
@@ -414,45 +415,14 @@ export const meetingsRouter = createTRPCRouter({
         });
       }
 
-      // Insert from the owned agent row to make the ownership check atomic with
-      // meeting creation. A concurrent agent deletion therefore cannot pass
-      // validation and still create a meeting.
-      const [createdMeeting] = await db
-        .insert(meetings)
-        .select(
-          db
-            .select({
-              name: sql<string>`${input.name}`.as("name"),
-              userId: sql<string>`${ctx.auth.user.id}`.as("user_id"),
-              agentId: agents.id,
-              agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as(
-                "agenda"
-              ),
-            })
-            .from(agents)
-            .where(
-              and(
-                eq(agents.id, input.agentId),
-                eq(agents.userId, ctx.auth.user.id)
-              )
-            )
-        )
-        .returning();
-
-      if (!createdMeeting) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Agent not found",
-        });
-      }
-
-      const call = streamVideo.video.call("default", createdMeeting.id);
+      const meetingId = nanoid();
+      const call = streamVideo.video.call("default", meetingId);
       await call.create({
         data: {
           created_by_id: ctx.auth.user.id,
           custom: {
-            meetingId: createdMeeting.id,
-            meetingName: createdMeeting.name,
+            meetingId,
+            meetingName: input.name,
           },
           settings_override: {
             transcription: {
@@ -468,19 +438,60 @@ export const meetingsRouter = createTRPCRouter({
         },
       });
 
-      await streamVideo.upsertUsers([
-        {
-          id: existingAgent.id,
-          name: existingAgent.name,
-          role: "user",
-          image: generateAvatarUri({
-            seed: existingAgent.name,
-            variant: "botttsNeutral",
-          }),
-        },
-      ]);
+      // Only publish the meeting after Stream has both the call and its agent.
+      try {
+        await streamVideo.upsertUsers([
+          {
+            id: existingAgent.id,
+            name: existingAgent.name,
+            role: "user",
+            image: generateAvatarUri({
+              seed: existingAgent.name,
+              variant: "botttsNeutral",
+            }),
+          },
+        ]);
 
-      return createdMeeting;
+        // Recheck ownership atomically after the network calls. Drizzle requires
+        // insert-select fields to match the table's complete column order.
+        const [createdMeeting] = await db
+          .insert(meetings)
+          .select(
+            db.select({
+              id: sql<string>`${meetingId}::text`.as("id"),
+              name: sql<string>`${input.name}::text`.as("name"),
+              agenda: sql<string | null>`${input.agenda?.trim() ? input.agenda : null}::text`.as("agenda"),
+              userId: agents.userId,
+              agentId: agents.id,
+              status: sql`'upcoming'::meeting_status`.as("status"),
+              startedAt: sql`null::timestamp`.as("started_at"),
+              endedAt: sql`null::timestamp`.as("ended_at"),
+              transcriptUrl: sql`null::text`.as("transcript_url"),
+              recordingUrl: sql`null::text`.as("recording_url"),
+              summary: sql`null::text`.as("summary"),
+              createdAt: sql`now()`.as("created_at"),
+              updatedAt: sql`now()`.as("updated_at"),
+            })
+            .from(agents)
+            .where(and(
+              eq(agents.id, input.agentId),
+              eq(agents.userId, ctx.auth.user.id)
+            ))
+          )
+          .returning();
+
+        if (!createdMeeting) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Agent not found" });
+        }
+        return createdMeeting;
+      } catch (error) {
+        try {
+          await call.delete();
+        } catch (cleanupError) {
+          console.error("Failed to clean up Stream call", { meetingId, cleanupError });
+        }
+        throw error;
+      }
     }),
   getOne: protectedProcedure
     .input(z.object({ id: z.string() }))
