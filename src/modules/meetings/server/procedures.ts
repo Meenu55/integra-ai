@@ -20,15 +20,13 @@ import { agents, meetings, user } from "@/db/schema";
 import { streamVideo } from "@/lib/stream-video";
 import { generateAvatarUri } from "@/lib/avatar";
 import { createTRPCRouter, protectedProcedure } from "@/trpc/init";
-import {
-  DEFAULT_PAGE,
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
-  MIN_PAGE_SIZE,
-} from "@/constants";
 
 import { MeetingStatus, StreamTranscriptItem } from "../types";
-import { meetingsInsertSchema, meetingsUpdateSchema } from "../schemas";
+import {
+  meetingsGetManySchema,
+  meetingsInsertSchema,
+  meetingsUpdateSchema,
+} from "../schemas";
 import { streamChat } from "@/lib/stream-chat";
 import { withRegularStreamRole } from "./stream-user";
 import { inngest } from "@/inngest/client";
@@ -510,29 +508,7 @@ export const meetingsRouter = createTRPCRouter({
     }),
 
   getMany: protectedProcedure
-    .input(
-      z.object({
-        page: z.number().default(DEFAULT_PAGE),
-        pageSize: z
-          .number()
-          .min(MIN_PAGE_SIZE)
-          .max(MAX_PAGE_SIZE)
-          .default(DEFAULT_PAGE_SIZE),
-        search: z.string().nullish(),
-        agentId: z.string().nullish(),
-        status: z
-          .enum([
-            MeetingStatus.Upcoming,
-            MeetingStatus.Active,
-            MeetingStatus.Completed,
-            MeetingStatus.Processing,
-            MeetingStatus.Cancelled,
-          ])
-          .nullish(),
-        from: z.union([z.string().datetime(), z.literal("")]).nullish(),
-        to: z.union([z.string().datetime(), z.literal("")]).nullish(),
-      })
-    )
+    .input(meetingsGetManySchema)
     .query(async ({ ctx, input }) => {
       const { search, page, pageSize, status, agentId, from, to } = input;
 

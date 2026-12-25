@@ -155,8 +155,8 @@ number has a Zod integer constraint. `search`, `agentId`, and `status` are
 nullable/optional filters. Empty `search` and `agentId` values also skip their
 filters because the procedure checks them for truthiness. `from` and `to`
 accept a Zod datetime string, an empty string, `null`, or omission; empty and
-null values skip the filter. No cross-field validation checks that `from`
-precedes `to`.
+null values skip the filter. When both are set, `from` must be before or equal
+to `to`; a reversed range is rejected with `BAD_REQUEST`.
 
 For `meetings.getTranscript`, each returned item retains the parsed Stream
 transcript fields (`speaker_id`, `type`, `text`, `start_ts`, `stop_ts`) and
