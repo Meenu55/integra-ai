@@ -7,6 +7,7 @@ import { AddToCalendarButton } from "./add-to-calendar-button";
 import { MeetingScheduleDisplay } from "./meeting-schedule-display";
 
 interface Props {
+  hasAgent: boolean;
   meetingId: string;
   meetingName: string;
   agenda: string | null;
@@ -16,6 +17,7 @@ interface Props {
 }
 
 export const UpcomingState = ({
+  hasAgent,
   meetingId,
   meetingName,
   agenda,
@@ -25,17 +27,11 @@ export const UpcomingState = ({
 }: Props) => {
   return (
     <div className="bg-white rounded-lg px-4 py-5 flex flex-col gap-y-8 items-center justify-center">
-      <div className="flex flex-col items-center gap-4">
-        <EmptyState
-          image="/upcoming.svg"
-          title="Not started yet"
-          description="Once you start this meeting, a summary will appear here"
-        />
-        <MeetingScheduleDisplay
-          scheduledAt={scheduledAt}
-          className="items-center text-center"
-        />
-      </div>
+      <EmptyState
+        image="/upcoming.svg"
+        title="Not started yet"
+        description={hasAgent ? "Once you start this meeting, a summary will appear here" : "Edit this meeting to select another agent before starting."}
+      />
       <div className="flex flex-col-reverse lg:flex-row lg:justify-center items-center gap-2 w-full">
         <Button
           variant="secondary"
@@ -45,18 +41,13 @@ export const UpcomingState = ({
         >
           <BanIcon /> {isCancelling ? "Cancelling..." : "Cancel meeting"}
         </Button>
-        <AddToCalendarButton
-          meetingId={meetingId}
-          meetingName={meetingName}
-          agenda={agenda}
-          scheduledAt={scheduledAt}
-          className="w-full lg:w-auto"
-        />
-        <Button disabled={isCancelling} asChild className="w-full lg:w-auto">
-          <Link href={`/call/${meetingId}`}>
-            <VideoIcon /> Start meeting
-          </Link>
-        </Button>
+        {hasAgent && (
+          <Button disabled={isCancelling} asChild className="w-full lg:w-auto">
+            <Link href={`/call/${meetingId}`}>
+              <VideoIcon /> Start meeting
+            </Link>
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -164,6 +164,7 @@ export const CompletedState = ({ data }: Props) => {
 
               <TabsTrigger
                 value="chat"
+                disabled={!data.agent}
                 className="text-muted-foreground rounded-none bg-background data-[state=active]:shadow-none border-b-2 border-transparent data-[state=active]:border-b-primary data-[state=active]:text-accent-foreground h-full hover:text-accent-foreground"
               >
                 <SparklesIcon />
@@ -184,7 +185,7 @@ export const CompletedState = ({ data }: Props) => {
         </div>
 
         <TabsContent value="chat">
-          <ChatProvider meetingId={data.id} meetingName={data.name} />
+          {data.agent && <ChatProvider meetingId={data.id} meetingName={data.name} />}
         </TabsContent>
 
         <TabsContent value="decisions">
@@ -235,17 +236,21 @@ export const CompletedState = ({ data }: Props) => {
               </h2>
 
               <div className="flex gap-x-2 items-center">
-                <Link
-                  href={`/agents/${data.agent.id}`}
-                  className="flex items-center gap-x-2 underline underline-offset-4 capitalize"
-                >
-                  <GeneratedAvatar
-                    variant="botttsNeutral"
-                    seed={data.agent.name}
-                    className="size-5"
-                  />
-                  {data.agent.name}
-                </Link>{" "}
+                {data.agent ? (
+                  <Link
+                    href={`/agents/${data.agent.id}`}
+                    className="flex items-center gap-x-2 underline underline-offset-4 capitalize"
+                  >
+                    <GeneratedAvatar
+                      variant="botttsNeutral"
+                      seed={data.agent.name}
+                      className="size-5"
+                    />
+                    {data.agent.name}
+                  </Link>
+                ) : (
+                  <span className="text-sm text-muted-foreground">Agent deleted</span>
+                )}
                 <p>{data.startedAt ? format(data.startedAt, "PPP") : ""}</p>
               </div>
 

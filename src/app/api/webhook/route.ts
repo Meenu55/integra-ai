@@ -61,7 +61,7 @@ async function loadTranscriptContext(transcriptUrl: string | null) {
       const remaining = MAX_TRANSCRIPT_CONTEXT_CHARS - context.length;
       if (remaining <= 0) break;
       if (line.length > remaining) {
-        context += `${line.slice(0, Math.max(0, remaining - 1))}â€¦`;
+        context += `${line.slice(0, Math.max(0, remaining - 1))}Ã¢â‚¬Â¦`;
         break;
       }
       context += line;
@@ -155,6 +155,9 @@ async function handleEvent(payload: unknown, eventId: string, runEffect: RunEffe
     if (!existingMeeting) {
       return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
     }
+    if (!existingMeeting.agentId) {
+      return NextResponse.json({ skipped: true });
+    }
 
     const startedAt = new Date();
     const [existingAgent] = await db
@@ -170,6 +173,7 @@ async function handleEvent(payload: unknown, eventId: string, runEffect: RunEffe
       .set({ status: "active", startedAt })
       .where(and(
         eq(meetings.id, existingMeeting.id),
+        eq(meetings.agentId, existingMeeting.agentId),
         eq(meetings.status, existingMeeting.status)
       ))
       .returning({ id: meetings.id });
@@ -333,6 +337,9 @@ async function handleEvent(payload: unknown, eventId: string, runEffect: RunEffe
 
     if (!existingMeeting) {
       return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
+    }
+    if (!existingMeeting.agentId) {
+      return NextResponse.json({ skipped: true });
     }
 
     const [existingAgent] = await db

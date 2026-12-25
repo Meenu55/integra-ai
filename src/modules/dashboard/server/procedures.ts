@@ -81,7 +81,7 @@ export const dashboardRouter = createTRPCRouter({
           agentName: agents.name,
         })
         .from(meetings)
-        .innerJoin(agents, eq(meetings.agentId, agents.id))
+        .leftJoin(agents, eq(meetings.agentId, agents.id))
         .where(eq(meetings.userId, userId))
         .orderBy(
           sql`case when ${meetings.status} in ('upcoming', 'active') then 0 else 1 end`,

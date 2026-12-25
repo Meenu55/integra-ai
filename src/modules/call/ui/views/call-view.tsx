@@ -27,6 +27,15 @@ export const CallView = ({ meetingId }: Props) => {
     );
   }
 
+  if (!data.agent) {
+    return (
+      <ErrorState
+        title="Agent deleted"
+        description="Edit the meeting and select another agent before joining."
+      />
+    );
+  }
+
   return (
     <CallProvider
       meetingId={meetingId}

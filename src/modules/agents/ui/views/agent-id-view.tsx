@@ -137,9 +137,9 @@ export const AgentIdView = ({ agentId }: Props) => {
     trpc.agents.remove.mutationOptions({
       onSuccess: async () => {
         await Promise.all([
-          queryClient.invalidateQueries(trpc.agents.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.agents.getMany.pathFilter()),
           queryClient.invalidateQueries(trpc.dashboard.getOverview.queryOptions()),
-          queryClient.invalidateQueries(trpc.meetings.getMany.queryOptions({})),
+          queryClient.invalidateQueries(trpc.meetings.pathFilter()),
         ]);
         router.push("/agents");
       },
@@ -151,7 +151,7 @@ export const AgentIdView = ({ agentId }: Props) => {
 
   const [RemoveConfirmation, confirmRemove] = useConfirm(
     "Are you sure?",
-    `This will delete ${data.meetingCount} associated meetings. Agents with active or processing meetings cannot be deleted.`
+    `This permanently deletes the agent. We will keep all associated meetings (${data.meetingCount}), including summaries, transcripts, and recordings. Select another agent to start upcoming meetings or use Ask AI. You cannot delete an agent with active or processing meetings.`
   );
 
   const handleRemoveAgent = async () => {

@@ -275,10 +275,7 @@ export const HomeView = ({ userName }: HomeViewProps) => {
                     <div className="min-w-0 space-y-1">
                       <p className="truncate text-sm font-medium">{meeting.name}</p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {meeting.agentName} ·{" "}
-                        {meeting.scheduledAt
-                          ? "Scheduled meeting"
-                          : formatDate(meeting.createdAt)}
+                        {meeting.agentName ?? "Agent deleted"} · {formatDate(meeting.createdAt)}
                       </p>
                       {meeting.scheduledAt && (
                         <MeetingScheduleDisplay
