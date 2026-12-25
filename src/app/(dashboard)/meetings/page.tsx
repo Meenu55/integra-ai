@@ -6,6 +6,7 @@ import { ErrorBoundary } from "react-error-boundary";
 import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
 
 import { auth } from "@/lib/auth";
+import { isReversedDateRange } from "@/lib/filters";
 import { getQueryClient, trpc } from "@/trpc/server";
 
 import { loadSearchParams } from "@/modules/meetings/params";
@@ -33,9 +34,11 @@ const Page = async ({ searchParams } : Props) => {
   }
 
   const queryClient = getQueryClient();
-  void queryClient.prefetchQuery(trpc.meetings.getMany.queryOptions({
-    ...filters,
-  }));
+  if (!isReversedDateRange(filters.from, filters.to)) {
+    void queryClient.prefetchQuery(trpc.meetings.getMany.queryOptions({
+      ...filters,
+    }));
+  }
   return (
     <>
       <MeetingsListHeader />
