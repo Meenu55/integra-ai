@@ -18,7 +18,7 @@ INSERT INTO meetings VALUES (
   '2026-01-01 09:00', '2026-01-01 09:30'
 );
 
-\ir ../../../../drizzle/0001_preserve_meetings.sql
+\ir ../../../../drizzle/0002_preserve_meetings.sql
 
 DELETE FROM agents WHERE id = 'agent-193';
 DO $$
@@ -27,6 +27,8 @@ BEGIN
     SELECT FROM meetings
     WHERE id = 'meeting-193' AND agent_id IS NULL AND status = 'completed'
       AND summary = 'Planning notes' AND transcript_url = 'https://example.org/transcript'
+      AND started_at = timestamp '2026-01-01 09:00'
+      AND ended_at = timestamp '2026-01-01 09:30'
       AND ended_at - started_at = interval '30 minutes'
   ) THEN
     RAISE EXCEPTION 'Deleting the agent did not preserve completed meeting history';
